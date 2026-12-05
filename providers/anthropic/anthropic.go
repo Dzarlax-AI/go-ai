@@ -1,0 +1,264 @@
+// Package anthropic implements the Claude Messages API: text, structured output, conversations and tool use.
+package anthropic
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	ai "github.com/Dzarlax-AI/go-ai"
+	"github.com/Dzarlax-AI/go-ai/internal/transport"
+)
+
+const (
+	name             = "anthropic"
+	version          = "2026-10-21"
+	defaultMaxTokens = 8192
+)
+
+type Client struct{ cfg ai.Config }
+
+func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
+
+func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
+	out := ai.Response{Provider: name, Model: r.Model}
+	if err := transport.Validate(c.cfg, r, name); err != nil {
+		return out, err
+	}
+	if r.Temperature != nil {
+		return out, transport.Unsupported(name)
+	}
+	schema, err := transport.Schema(r.Schema, true)
+	if err != nil {
+		return out, ai.NewError(name, "invalid_schema", nil)
+	}
+	maxTokens := defaultMaxTokens
+	if r.MaxOutputTokens != nil {
+		maxTokens = *r.MaxOutputTokens
+	}
+	body := map[string]any{"model": r.Model, "max_tokens": maxTokens}
+	if r.Instructions != "" {
+		body["system"] = r.Instructions
+	}
+	if len(r.Messages) == 0 {
+		body["messages"] = []any{map[string]any{"role": "user", "content": r.Prompt}}
+	} else {
+		body["messages"] = buildMessages(r.Messages)
+	}
+	if len(r.Tools) > 0 {
+		tools := make([]any, 0, len(r.Tools))
+		for _, t := range r.Tools {
+			params, err := transport.ToolSchema(t.Parameters, t.Strict)
+			if err != nil {
+				return out, ai.NewError(name, "invalid_schema", nil)
+			}
+			tool := map[string]any{"name": t.Name, "input_schema": params}
+			if t.Description != "" {
+				tool["description"] = t.Description
+			}
+			if t.Strict {
+				tool["strict"] = true
+			}
+			tools = append(tools, tool)
+		}
+		body["tools"] = tools
+	}
+	switch r.ToolChoice.Mode {
+	case ai.ToolAuto:
+		body["tool_choice"] = map[string]any{"type": "auto"}
+	case ai.ToolNone:
+		body["tool_choice"] = map[string]any{"type": "none"}
+	case ai.ToolRequired:
+		body["tool_choice"] = map[string]any{"type": "any"}
+	case ai.ToolForce:
+		body["tool_choice"] = map[string]any{"type": "tool", "name": r.ToolChoice.Name}
+	}
+	outputConfig := map[string]any{}
+	if schema != nil {
+		outputConfig["format"] = map[string]any{"type": "json_schema", "schema": schema}
+	}
+	if rs := r.Reasoning; rs != nil {
+		if rs.BudgetTokens != nil {
+			n := *rs.BudgetTokens
+			if n < 1024 || n >= maxTokens {
+				return out, ai.NewError(name, "invalid_options", nil)
+			}
+			// Manual extended thinking accepts only auto or none tool choice.
+			if r.ToolChoice.Mode == ai.ToolRequired || r.ToolChoice.Mode == ai.ToolForce {
+				return out, transport.Unsupported(name)
+			}
+			body["thinking"] = map[string]any{"type": "enabled", "budget_tokens": n}
+		} else {
+			switch rs.Effort {
+			case ai.EffortNone:
+				body["thinking"] = map[string]any{"type": "disabled"}
+			case ai.EffortMinimal:
+				return out, transport.Unsupported(name)
+			case ai.EffortLow, ai.EffortMedium, ai.EffortHigh, ai.EffortXHigh:
+				outputConfig["effort"] = string(rs.Effort)
+			}
+		}
+	}
+	if len(outputConfig) > 0 {
+		body["output_config"] = outputConfig
+	}
+	endpoint := strings.TrimRight(c.cfg.BaseURL, "/")
+	if endpoint == "" {
+		endpoint = "https://api.anthropic.com/v1"
+	}
+	headers := map[string]string{"x-api-key": c.cfg.APIKey, "anthropic-version": version}
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/messages", headers, "request-id", body)
+	out.RequestID = id
+	if err != nil {
+		return out, err
+	}
+	var v struct {
+		ID         string            `json:"id"`
+		Model      string            `json:"model"`
+		StopReason string            `json:"stop_reason"`
+		Content    []json.RawMessage `json:"content"`
+		Usage      *struct {
+			Input         *int `json:"input_tokens"`
+			Output        *int `json:"output_tokens"`
+			CacheRead     *int `json:"cache_read_input_tokens"`
+			CacheCreation *int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if out.RequestID == "" {
+		out.RequestID = transport.SafeID(v.ID)
+	}
+	if v.Model != "" {
+		out.Model = v.Model
+	}
+	if v.Usage != nil {
+		if v.Usage.Input != nil {
+			read, created := 0, 0
+			if v.Usage.CacheRead != nil {
+				read = *v.Usage.CacheRead
+			}
+			if v.Usage.CacheCreation != nil {
+				created = *v.Usage.CacheCreation
+			}
+			in := *v.Usage.Input + read + created
+			out.Usage.InputTokens = &in
+			out.Usage.CachedInputTokens = &read
+		}
+		out.Usage.OutputTokens = v.Usage.Output
+	}
+	out.FinishReason = v.StopReason
+	if v.StopReason == "refusal" {
+		out.Status = ai.Refusal
+		return out, nil
+	}
+	text, calls, ok := parseContent(v.Content)
+	switch v.StopReason {
+	case "end_turn", "stop_sequence", "tool_use":
+		if !ok || (text == "" && len(calls) == 0) {
+			return out, ai.NewError(name, "invalid_response", nil)
+		}
+		if len(calls) == 0 && schema != nil && !json.Valid([]byte(text)) {
+			return out, ai.NewError(name, "invalid_json", nil)
+		}
+		out.Status = ai.Complete
+		out.Text = text
+		out.ToolCalls = calls
+		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, v.Content)}
+	default:
+		out.Status = ai.Incomplete
+		if v.StopReason == "max_tokens" {
+			out.IncompleteReason = ai.IncompleteMaxOutputTokens
+		} else {
+			out.IncompleteReason = ai.IncompleteOther
+		}
+		out.Text = text
+		if text != "" {
+			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text}
+		}
+	}
+	return out, nil
+}
+
+// parseContent extracts text and tool calls from content blocks. ok is false if a block is malformed.
+// Thinking, redacted thinking and unknown blocks contribute nothing.
+func parseContent(blocks []json.RawMessage) (text string, calls []ai.ToolCall, ok bool) {
+	ok = true
+	for _, raw := range blocks {
+		var blk struct {
+			Type  string          `json:"type"`
+			Text  string          `json:"text"`
+			ID    string          `json:"id"`
+			Name  string          `json:"name"`
+			Input json.RawMessage `json:"input"`
+		}
+		if json.Unmarshal(raw, &blk) != nil {
+			ok = false
+			continue
+		}
+		switch blk.Type {
+		case "text":
+			text += blk.Text
+		case "tool_use":
+			args, valid := transport.ParseArguments(string(blk.Input))
+			if !valid || blk.ID == "" || blk.Name == "" || strings.TrimSpace(string(blk.Input)) == "" {
+				ok = false
+				continue
+			}
+			calls = append(calls, ai.ToolCall{ID: blk.ID, Name: blk.Name, Arguments: args})
+		}
+	}
+	return text, calls, ok
+}
+
+func textBlock(s string) map[string]any { return map[string]any{"type": "text", "text": s} }
+
+func buildMessages(messages []ai.Message) []any {
+	out := make([]any, 0, len(messages))
+	for i := 0; i < len(messages); i++ {
+		m := messages[i]
+		switch m.Role {
+		case ai.RoleUser:
+			out = append(out, map[string]any{"role": "user", "content": []any{textBlock(m.Text)}})
+		case ai.RoleAssistant:
+			out = append(out, map[string]any{"role": "assistant", "content": assistantContent(m)})
+		case ai.RoleTool:
+			var content []any
+			for ; i < len(messages) && messages[i].Role == ai.RoleTool; i++ {
+				tr := messages[i].ToolResult
+				blk := map[string]any{"type": "tool_result", "tool_use_id": tr.CallID, "content": tr.Content}
+				if tr.IsError {
+					blk["is_error"] = true
+				}
+				content = append(content, blk)
+			}
+			if i < len(messages) && messages[i].Role == ai.RoleUser {
+				content = append(content, textBlock(messages[i].Text))
+			} else {
+				i--
+			}
+			out = append(out, map[string]any{"role": "user", "content": content})
+		}
+	}
+	return out
+}
+
+func assistantContent(m ai.Message) any {
+	if data, ok := transport.UnwrapState(name, m.State); ok {
+		var blocks []json.RawMessage
+		if json.Unmarshal(data, &blocks) == nil {
+			if text, calls, valid := parseContent(blocks); valid && transport.SameTurn(m, text, calls) {
+				return blocks
+			}
+		}
+	}
+	var content []any
+	if m.Text != "" {
+		content = append(content, textBlock(m.Text))
+	}
+	for _, c := range m.ToolCalls {
+		content = append(content, map[string]any{"type": "tool_use", "id": c.ID, "name": c.Name, "input": transport.Arguments(c.Arguments)})
+	}
+	return content
+}

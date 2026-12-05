@@ -21,9 +21,21 @@ const MaxResponse = 2 << 20
 
 var modelID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
+// routedModelID also accepts router-style IDs such as "vendor/model" and "vendor/model:variant".
+var routedModelID = regexp.MustCompile(`^(?:[A-Za-z0-9._-]{1,64}/)?[A-Za-z0-9._-][A-Za-z0-9._:-]{0,127}$`)
+
 // Validate rejects malformed inputs before any network activity.
 func Validate(cfg ai.Config, r ai.Request, provider string) error {
-	if strings.TrimSpace(cfg.APIKey) == "" || !modelID.MatchString(r.Model) {
+	return validate(cfg, r, provider, modelID)
+}
+
+// ValidateRouted is Validate for routers whose model IDs carry a vendor prefix. The model is only sent in the body.
+func ValidateRouted(cfg ai.Config, r ai.Request, provider string) error {
+	return validate(cfg, r, provider, routedModelID)
+}
+
+func validate(cfg ai.Config, r ai.Request, provider string, model *regexp.Regexp) error {
+	if strings.TrimSpace(cfg.APIKey) == "" || !model.MatchString(r.Model) {
 		return ai.NewError(provider, "configuration", nil)
 	}
 	if r.Temperature != nil && (math.IsNaN(*r.Temperature) || math.IsInf(*r.Temperature, 0) || *r.Temperature < 0 || *r.Temperature > 2) {
@@ -38,7 +50,7 @@ func Validate(cfg ai.Config, r ai.Request, provider string) error {
 			return ai.NewError(provider, "configuration", nil)
 		}
 	}
-	return nil
+	return validateConversation(r, provider)
 }
 
 func contextError(provider string, err error) *ai.Error {
@@ -57,7 +69,18 @@ func contextError(provider string, err error) *ai.Error {
 	e.Retryable = retry
 	return e
 }
-func safeID(s string) string {
+
+// StatusError is the safe error for a provider-reported HTTP status, including errors reported inside a 200 body.
+func StatusError(provider string, status int, id string) *ai.Error {
+	e := ai.NewError(provider, "http", nil)
+	e.StatusCode = status
+	e.RequestID = id
+	e.Retryable = status == 408 || status == 429 || status >= 500
+	return e
+}
+
+// SafeID returns s if it is a short printable ASCII identifier, otherwise "".
+func SafeID(s string) string {
 	if len(s) > 256 {
 		return ""
 	}
@@ -96,7 +119,8 @@ func retryAfter(v string) time.Duration {
 	return 0
 }
 
-func Do(ctx context.Context, cfg ai.Config, provider, endpoint, authHeader, authValue string, body any) ([]byte, string, error) {
+// Do performs one POST attempt. headers are set on the request; idHeader names the response request-id header.
+func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, idHeader string, body any) ([]byte, string, error) {
 	b, err := json.Marshal(body)
 	if err != nil || len(b) > MaxRequest {
 		return nil, "", ai.NewError(provider, "request_too_large_or_invalid", nil)
@@ -106,7 +130,9 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint, authHeader, auth
 		return nil, "", ai.NewError(provider, "configuration", nil)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(authHeader, authValue)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	client := cfg.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: 60 * time.Second}
@@ -118,12 +144,9 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint, authHeader, auth
 		return nil, "", contextError(provider, err)
 	}
 	defer resp.Body.Close()
-	id := safeID(resp.Header.Get("x-request-id"))
+	id := SafeID(resp.Header.Get(idHeader))
 	if resp.StatusCode != http.StatusOK {
-		e := ai.NewError(provider, "http", nil)
-		e.StatusCode = resp.StatusCode
-		e.RequestID = id
-		e.Retryable = resp.StatusCode == 429 || resp.StatusCode >= 500
+		e := StatusError(provider, resp.StatusCode, id)
 		e.RetryAfter = retryAfter(resp.Header.Get("Retry-After"))
 		return nil, id, e
 	}

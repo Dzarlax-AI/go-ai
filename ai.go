@@ -1,4 +1,4 @@
-// Package ai defines provider-neutral text and structured generation contracts.
+// Package ai defines provider-neutral text, structured, conversation and tool-calling contracts.
 package ai
 
 import (
@@ -12,18 +12,111 @@ import (
 type Provider interface {
 	Generate(context.Context, Request) (Response, error)
 }
+
+// Request describes one generation. Prompt is shorthand for a single user message and cannot be combined with Messages.
 type Request struct {
 	Purpose, Model, Prompt string
-	Schema                 json.RawMessage
-	Temperature            *float64
-	MaxOutputTokens        *int
+	// Instructions are system-level guidance sent through the provider's dedicated field.
+	Instructions    string
+	Messages        []Message
+	Tools           []Tool
+	ToolChoice      ToolChoice
+	Reasoning       *Reasoning
+	Schema          json.RawMessage
+	Temperature     *float64
+	MaxOutputTokens *int
 }
+
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+	RoleTool      Role = "tool"
+)
+
+// Message is one conversation turn. A user message carries Text; an assistant message carries Text and/or ToolCalls;
+// a tool message carries ToolResult.
+type Message struct {
+	Role       Role
+	Text       string
+	ToolCalls  []ToolCall
+	ToolResult *ToolResult
+	// State is opaque provider data (reasoning items, thought signatures) that some providers require to be sent back
+	// unchanged. Store it with the message and return it as is. It is used only by the provider that produced it and
+	// only while Text and ToolCalls still match it; otherwise the turn is rebuilt from Text and ToolCalls.
+	State json.RawMessage `json:",omitempty"`
+}
+
+// ToolCall is a model request to run a tool. Arguments is a JSON object.
+type ToolCall struct {
+	ID, Name  string
+	Arguments json.RawMessage
+}
+
+// ToolResult returns a tool's output to the model. CallID matches ToolCall.ID.
+type ToolResult struct {
+	CallID, Content string
+	IsError         bool
+}
+
+// Tool declares a function the model may call. Parameters is a JSON Schema object; an empty value means no parameters.
+// Strict requests provider-enforced schema adherence and applies the same normalization as Request.Schema.
+type Tool struct {
+	Name, Description string
+	Parameters        json.RawMessage
+	Strict            bool
+}
+
+type ToolMode string
+
+const (
+	ToolAuto     ToolMode = "auto"
+	ToolNone     ToolMode = "none"
+	ToolRequired ToolMode = "required"
+	// ToolForce requires a call to the tool named in ToolChoice.Name.
+	ToolForce ToolMode = "tool"
+)
+
+// ToolChoice controls tool use. The zero value leaves the provider default (auto when tools are present).
+type ToolChoice struct {
+	Mode ToolMode
+	Name string
+}
+
+type Effort string
+
+const (
+	EffortNone    Effort = "none"
+	EffortMinimal Effort = "minimal"
+	EffortLow     Effort = "low"
+	EffortMedium  Effort = "medium"
+	EffortHigh    Effort = "high"
+	EffortXHigh   Effort = "xhigh"
+)
+
+// Reasoning sets either a provider-neutral effort level or a token budget, not both. Readable reasoning is never
+// returned in Response.Text or Message.Text; Message.State can contain signed reasoning blocks (for example Claude
+// thinking) that providers require back unchanged.
+type Reasoning struct {
+	Effort       Effort
+	BudgetTokens *int
+}
+
 type Status string
 
 const (
 	Complete   Status = "complete"
 	Refusal    Status = "refusal"
 	Incomplete Status = "incomplete"
+)
+
+type IncompleteReason string
+
+const (
+	IncompleteMaxOutputTokens IncompleteReason = "max_output_tokens"
+	IncompleteContentFilter   IncompleteReason = "content_filter"
+	IncompleteOther           IncompleteReason = "other"
 )
 
 // CachedInputTokens is a subset of InputTokens, and ReasoningTokens a subset of OutputTokens. Nil means unknown.
@@ -34,15 +127,24 @@ type Usage struct {
 	CachedInputTokens *int `json:"cached_input_tokens,omitempty"`
 	ReasoningTokens   *int `json:"reasoning_tokens,omitempty"`
 }
+
+// Response is the result of one generation. A complete response has Text, ToolCalls, or both. IncompleteReason is set
+// only when Status is Incomplete. Message is the assistant turn to append to the conversation; it is empty for refusals.
 type Response struct {
 	Text, Provider, Model, FinishReason, RequestID string
 	Status                                         Status
+	IncompleteReason                               IncompleteReason
+	ToolCalls                                      []ToolCall
+	Message                                        Message
 	Usage                                          Usage
 }
 type Config struct {
 	APIKey, BaseURL string
 	HTTPClient      *http.Client
 }
+
+// Error is a safe error. Kind values include configuration, invalid_options, invalid_request, invalid_schema,
+// unsupported, http, timeout, cancelled, transport, read, invalid_response, invalid_json and response_too_large.
 type Error struct {
 	Kind, Provider, FinishReason, RequestID string
 	StatusCode                              int
