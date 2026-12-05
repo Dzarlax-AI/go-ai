@@ -103,18 +103,6 @@ func ParseArguments(raw string) (json.RawMessage, bool) {
 	return json.RawMessage(raw), true
 }
 
-// FindCall returns the tool call with id from the assistant messages before index before, searching backwards.
-func FindCall(messages []ai.Message, before int, id string) (ai.ToolCall, bool) {
-	for i := before - 1; i >= 0; i-- {
-		for _, c := range messages[i].ToolCalls {
-			if c.ID == id {
-				return c, true
-			}
-		}
-	}
-	return ai.ToolCall{}, false
-}
-
 // ResultText encodes a tool result for providers without an error flag: content as is, or {"error": content}.
 func ResultText(r ai.ToolResult) string {
 	if !r.IsError {
