@@ -1,0 +1,278 @@
+// Package openrouter implements OpenRouter's Chat Completions API: text, structured output, conversations and function calling.
+package openrouter
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	ai "github.com/Dzarlax-AI/go-ai"
+	"github.com/Dzarlax-AI/go-ai/internal/transport"
+)
+
+const name = "openrouter"
+
+type Client struct{ cfg ai.Config }
+
+func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
+
+type apiError struct {
+	Code json.RawMessage `json:"code"`
+}
+
+// status returns the HTTP status to report for an upstream error object: its code if within 400..599, else 502.
+func (e *apiError) status() int {
+	if e != nil {
+		var n int
+		if json.Unmarshal(e.Code, &n) == nil && n >= 400 && n <= 599 {
+			return n
+		}
+		var s string
+		if json.Unmarshal(e.Code, &s) == nil {
+			if m, err := strconv.Atoi(s); err == nil && m >= 400 && m <= 599 {
+				return m
+			}
+		}
+	}
+	return 502
+}
+
+func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
+	out := ai.Response{Provider: name, Model: r.Model}
+	if err := transport.ValidateRouted(c.cfg, r, name); err != nil {
+		return out, err
+	}
+	schema, err := transport.Schema(r.Schema, true)
+	if err != nil {
+		return out, ai.NewError(name, "invalid_schema", nil)
+	}
+	messages := make([]any, 0, len(r.Messages)+2)
+	if r.Instructions != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": r.Instructions})
+	}
+	if len(r.Messages) == 0 {
+		messages = append(messages, map[string]any{"role": "user", "content": r.Prompt})
+	} else {
+		messages = append(messages, buildMessages(r.Messages)...)
+	}
+	body := map[string]any{"model": r.Model, "messages": messages}
+	if r.Temperature != nil {
+		body["temperature"] = *r.Temperature
+	}
+	if r.MaxOutputTokens != nil {
+		body["max_tokens"] = *r.MaxOutputTokens
+	}
+	if schema != nil {
+		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "response", "strict": true, "schema": schema}}
+	}
+	if len(r.Tools) > 0 {
+		tools := make([]any, 0, len(r.Tools))
+		for _, t := range r.Tools {
+			params, err := transport.ToolSchema(t.Parameters, t.Strict)
+			if err != nil {
+				return out, ai.NewError(name, "invalid_schema", nil)
+			}
+			fn := map[string]any{"name": t.Name, "parameters": params}
+			if t.Description != "" {
+				fn["description"] = t.Description
+			}
+			if t.Strict {
+				fn["strict"] = true
+			}
+			tools = append(tools, map[string]any{"type": "function", "function": fn})
+		}
+		body["tools"] = tools
+	}
+	switch r.ToolChoice.Mode {
+	case ai.ToolAuto, ai.ToolNone, ai.ToolRequired:
+		body["tool_choice"] = string(r.ToolChoice.Mode)
+	case ai.ToolForce:
+		body["tool_choice"] = map[string]any{"type": "function", "function": map[string]any{"name": r.ToolChoice.Name}}
+	}
+	if r.Reasoning != nil {
+		reasoning := map[string]any{}
+		if r.Reasoning.BudgetTokens != nil {
+			reasoning["max_tokens"] = *r.Reasoning.BudgetTokens
+		} else if r.Reasoning.Effort != "" {
+			reasoning["effort"] = string(r.Reasoning.Effort)
+		}
+		if len(reasoning) > 0 {
+			body["reasoning"] = reasoning
+		}
+	}
+	endpoint := strings.TrimRight(c.cfg.BaseURL, "/")
+	if endpoint == "" {
+		endpoint = "https://openrouter.ai/api/v1"
+	}
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/chat/completions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, "x-request-id", body)
+	out.RequestID = id
+	if err != nil {
+		return out, err
+	}
+	var v struct {
+		ID      string    `json:"id"`
+		Model   string    `json:"model"`
+		Error   *apiError `json:"error"`
+		Choices []struct {
+			FinishReason *string         `json:"finish_reason"`
+			Message      json.RawMessage `json:"message"`
+			Error        *apiError       `json:"error"`
+		} `json:"choices"`
+		Usage *struct {
+			Prompt        *int `json:"prompt_tokens"`
+			Completion    *int `json:"completion_tokens"`
+			Total         *int `json:"total_tokens"`
+			PromptDetails *struct {
+				Cached *int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionDetails *struct {
+				Reasoning *int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if out.RequestID == "" {
+		out.RequestID = transport.SafeID(v.ID)
+	}
+	if v.Model != "" {
+		out.Model = v.Model
+	}
+	if v.Error != nil {
+		return out, transport.StatusError(name, v.Error.status(), out.RequestID)
+	}
+	if len(v.Choices) == 0 {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	choice := v.Choices[0]
+	finish := ""
+	if choice.FinishReason != nil {
+		finish = *choice.FinishReason
+	}
+	if choice.Error != nil || finish == "error" {
+		return out, transport.StatusError(name, choice.Error.status(), out.RequestID)
+	}
+	if v.Usage != nil {
+		out.Usage.InputTokens = v.Usage.Prompt
+		out.Usage.OutputTokens = v.Usage.Completion
+		out.Usage.TotalTokens = v.Usage.Total
+		if v.Usage.PromptDetails != nil {
+			out.Usage.CachedInputTokens = v.Usage.PromptDetails.Cached
+		}
+		if v.Usage.CompletionDetails != nil {
+			out.Usage.ReasoningTokens = v.Usage.CompletionDetails.Reasoning
+		}
+	}
+	text, calls, refusal, ok := parseMessage(choice.Message)
+	if refusal {
+		out.Status = ai.Refusal
+		out.FinishReason = "refusal"
+		return out, nil
+	}
+	out.FinishReason = finish
+	if finish != "stop" && finish != "tool_calls" {
+		out.Status = ai.Incomplete
+		out.Text = text
+		switch finish {
+		case "length":
+			out.IncompleteReason = ai.IncompleteMaxOutputTokens
+		case "content_filter":
+			out.IncompleteReason = ai.IncompleteContentFilter
+		default:
+			out.IncompleteReason = ai.IncompleteOther
+		}
+		if text != "" {
+			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text}
+		}
+		return out, nil
+	}
+	if !ok || (text == "" && len(calls) == 0) {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if len(calls) == 0 && schema != nil && !json.Valid([]byte(text)) {
+		return out, ai.NewError(name, "invalid_json", nil)
+	}
+	var stored map[string]json.RawMessage
+	if json.Unmarshal(choice.Message, &stored) != nil || stored == nil {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	delete(stored, "reasoning")
+	delete(stored, "reasoning_content")
+	stored["role"] = json.RawMessage(`"assistant"`)
+	out.Status = ai.Complete
+	out.Text = text
+	out.ToolCalls = calls
+	out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, stored)}
+	return out, nil
+}
+
+// parseMessage extracts text and function calls from a Chat Completions message. Reasoning text is never exposed.
+// ok is false if the message or a call is malformed.
+func parseMessage(raw json.RawMessage) (text string, calls []ai.ToolCall, refusal, ok bool) {
+	var m struct {
+		Content   json.RawMessage `json:"content"`
+		Refusal   *string         `json:"refusal"`
+		ToolCalls []struct {
+			ID       string `json:"id"`
+			Function struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			} `json:"function"`
+		} `json:"tool_calls"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return "", nil, false, false
+	}
+	if m.Refusal != nil && *m.Refusal != "" {
+		return "", nil, true, true
+	}
+	if len(m.Content) > 0 && string(m.Content) != "null" {
+		if json.Unmarshal(m.Content, &text) != nil {
+			return "", nil, false, false
+		}
+	}
+	ok = true
+	for _, c := range m.ToolCalls {
+		args, valid := transport.ParseArguments(c.Function.Arguments)
+		if !valid || c.ID == "" || c.Function.Name == "" {
+			ok = false
+			continue
+		}
+		calls = append(calls, ai.ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: args})
+	}
+	return text, calls, false, ok
+}
+
+func buildMessages(messages []ai.Message) []any {
+	out := make([]any, 0, len(messages))
+	for _, m := range messages {
+		switch m.Role {
+		case ai.RoleUser:
+			out = append(out, map[string]any{"role": "user", "content": m.Text})
+		case ai.RoleAssistant:
+			if data, ok := transport.UnwrapState(name, m.State); ok {
+				if text, calls, refusal, valid := parseMessage(data); valid && !refusal && transport.SameTurn(m, text, calls) {
+					out = append(out, json.RawMessage(data))
+					continue
+				}
+			}
+			msg := map[string]any{"role": "assistant", "content": nil}
+			if m.Text != "" {
+				msg["content"] = m.Text
+			}
+			if len(m.ToolCalls) > 0 {
+				calls := make([]any, 0, len(m.ToolCalls))
+				for _, c := range m.ToolCalls {
+					calls = append(calls, map[string]any{"id": c.ID, "type": "function", "function": map[string]any{"name": c.Name, "arguments": string(transport.Arguments(c.Arguments))}})
+				}
+				msg["tool_calls"] = calls
+			}
+			out = append(out, msg)
+		case ai.RoleTool:
+			out = append(out, map[string]any{"role": "tool", "tool_call_id": m.ToolResult.CallID, "content": transport.ResultText(*m.ToolResult)})
+		}
+	}
+	return out
+}

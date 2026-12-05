@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 — Unreleased
+
+### Added
+
+- Conversations: `Request.Messages` with `user`, `assistant` and `tool` roles, and `Request.Instructions` for system guidance. `Prompt` keeps working and produces the same request body as before.
+- Function calling: `Request.Tools`, `Request.ToolChoice` (`auto`, `none`, `required`, a named tool), several `Response.ToolCalls` per response, and tool results with `CallID` and `IsError`. Optional strict tool schemas. The library does not run a tool loop.
+- `Response.Message`, the assistant turn to append to history, with opaque `Message.State` that replays OpenAI reasoning items, Gemini thought signatures, Claude thinking blocks and OpenRouter reasoning details.
+- `Response.IncompleteReason` (`max_output_tokens`, `content_filter`, `other`).
+- `Request.Reasoning`: a provider-neutral effort level or a token budget, mapped to each provider. Reasoning text is never returned.
+- Error kinds `unsupported` and `invalid_request`, returned before any HTTP request.
+- Providers `anthropic` (Claude Messages API, version `2026-10-21`) and `openrouter` (Chat Completions, including errors reported in HTTP 200 bodies).
+- Package `aitest` with a scripted fake provider for consumers' tests.
+
+### Changed
+
+- HTTP 408 responses are now marked retryable, like 429 and 5xx.
+- Gemini refusals no longer populate `Response.Text`, matching OpenAI.
+
+## v0.1.0
 
 - Extracted the provider-neutral Go AI module from Evening News commit `7921d3e681f0897d60c41dc71eea74718b9f604f`, retaining its provider behavior and tests.
 - Changed the module and import path to `github.com/Dzarlax-AI/go-ai`.

@@ -1,26 +1,36 @@
-// Package gemini implements native generateContent text and structured output.
+// Package gemini implements native generateContent: text, structured output, conversations and function calling.
 package gemini
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
-	ai "github.com/Dzarlax-AI/go-ai"
-	"github.com/Dzarlax-AI/go-ai/internal/transport"
+	"fmt"
 	"net/url"
 	"strings"
+
+	ai "github.com/Dzarlax-AI/go-ai"
+	"github.com/Dzarlax-AI/go-ai/internal/transport"
 )
+
+const name = "gemini"
+
+// localPrefix marks call IDs generated here because Gemini returned none; they are never sent back to Gemini.
+const localPrefix = "local_"
 
 type Client struct{ cfg ai.Config }
 
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
+
 func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
-	out := ai.Response{Provider: "gemini", Model: r.Model}
-	if err := transport.Validate(c.cfg, r, "gemini"); err != nil {
+	out := ai.Response{Provider: name, Model: r.Model}
+	if err := transport.Validate(c.cfg, r, name); err != nil {
 		return out, err
 	}
 	schema, err := transport.Schema(r.Schema, false)
 	if err != nil {
-		return out, ai.NewError("gemini", "invalid_schema", nil)
+		return out, ai.NewError(name, "invalid_schema", nil)
 	}
 	config := map[string]any{}
 	if r.Temperature != nil {
@@ -33,13 +43,65 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		config["responseMimeType"] = "application/json"
 		config["responseJsonSchema"] = schema
 	}
-	body := map[string]any{"contents": []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": r.Prompt}}}}, "generationConfig": config}
+	if rs := r.Reasoning; rs != nil {
+		switch {
+		case rs.BudgetTokens != nil:
+			config["thinkingConfig"] = map[string]any{"thinkingBudget": *rs.BudgetTokens}
+		case rs.Effort == ai.EffortNone:
+			config["thinkingConfig"] = map[string]any{"thinkingBudget": 0}
+		default:
+			config["thinkingConfig"] = map[string]any{"thinkingLevel": strings.ToUpper(string(rs.Effort))}
+		}
+	}
+	var contents []any
+	if len(r.Messages) == 0 {
+		contents = []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": r.Prompt}}}}
+	} else {
+		contents = buildContents(r.Messages)
+	}
+	body := map[string]any{"contents": contents, "generationConfig": config}
+	if r.Instructions != "" {
+		body["systemInstruction"] = map[string]any{"parts": []any{map[string]string{"text": r.Instructions}}}
+	}
+	if len(r.Tools) > 0 {
+		decls := make([]any, 0, len(r.Tools))
+		for _, t := range r.Tools {
+			if t.Strict {
+				return out, transport.Unsupported(name)
+			}
+			params, err := transport.ToolSchema(t.Parameters, false)
+			if err != nil {
+				return out, ai.NewError(name, "invalid_schema", nil)
+			}
+			decl := map[string]any{"name": t.Name, "parametersJsonSchema": params}
+			if t.Description != "" {
+				decl["description"] = t.Description
+			}
+			decls = append(decls, decl)
+		}
+		body["tools"] = []any{map[string]any{"functionDeclarations": decls}}
+	}
+	if mode := r.ToolChoice.Mode; mode != "" {
+		fc := map[string]any{}
+		switch mode {
+		case ai.ToolAuto:
+			fc["mode"] = "AUTO"
+		case ai.ToolNone:
+			fc["mode"] = "NONE"
+		case ai.ToolRequired:
+			fc["mode"] = "ANY"
+		case ai.ToolForce:
+			fc["mode"] = "ANY"
+			fc["allowedFunctionNames"] = []string{r.ToolChoice.Name}
+		}
+		body["toolConfig"] = map[string]any{"functionCallingConfig": fc}
+	}
 	endpoint := strings.TrimRight(c.cfg.BaseURL, "/")
 	if endpoint == "" {
 		endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
 	}
 	endpoint += "/" + url.PathEscape(r.Model) + ":generateContent"
-	b, id, err := transport.Do(ctx, c.cfg, "gemini", endpoint, "x-goog-api-key", c.cfg.APIKey, body)
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint, map[string]string{"x-goog-api-key": c.cfg.APIKey}, "x-request-id", body)
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -52,10 +114,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		Candidates []struct {
 			FinishReason string `json:"finishReason"`
 			Content      struct {
-				Parts []struct {
-					Text    string `json:"text"`
-					Thought bool   `json:"thought"`
-				} `json:"parts"`
+				Parts []map[string]json.RawMessage `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
 		Usage *struct {
@@ -67,7 +126,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		} `json:"usageMetadata"`
 	}
 	if json.Unmarshal(b, &v) != nil {
-		return out, ai.NewError("gemini", "invalid_response", nil)
+		return out, ai.NewError(name, "invalid_response", nil)
 	}
 	if v.Model != "" {
 		out.Model = v.Model
@@ -98,30 +157,183 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		return out, nil
 	}
 	if len(v.Candidates) == 0 {
-		return out, ai.NewError("gemini", "invalid_response", nil)
+		return out, ai.NewError(name, "invalid_response", nil)
 	}
 	candidate := v.Candidates[0]
 	out.FinishReason = candidate.FinishReason
-	for _, p := range candidate.Content.Parts {
-		if !p.Thought {
-			out.Text += p.Text
-		}
-	}
+	parts := stripThoughts(candidate.Content.Parts)
+	batch := newBatch()
+	text, calls, ok := parseParts(parts, batch)
 	switch candidate.FinishReason {
 	case "STOP":
 		out.Status = ai.Complete
 	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
 		out.Status = ai.Refusal
+		return out, nil
 	default:
 		out.Status = ai.Incomplete
 	}
-	if out.Status == ai.Complete {
-		if out.Text == "" {
-			return out, ai.NewError("gemini", "invalid_response", nil)
+	out.Text = text
+	if out.Status == ai.Incomplete {
+		if candidate.FinishReason == "MAX_TOKENS" {
+			out.IncompleteReason = ai.IncompleteMaxOutputTokens
+		} else {
+			out.IncompleteReason = ai.IncompleteOther
 		}
-		if schema != nil && !json.Valid([]byte(out.Text)) {
-			return out, ai.NewError("gemini", "invalid_json", nil)
+		if text != "" {
+			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text}
+		}
+		return out, nil
+	}
+	if !ok || (text == "" && len(calls) == 0) {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if len(calls) == 0 && schema != nil && !json.Valid([]byte(text)) {
+		return out, ai.NewError(name, "invalid_json", nil)
+	}
+	out.ToolCalls = calls
+	out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, savedTurn{Parts: parts, Batch: batch})}
+	return out, nil
+}
+
+// stripThoughts blanks thought text but keeps the parts, so their thought signatures can be replayed.
+func stripThoughts(parts []map[string]json.RawMessage) []map[string]json.RawMessage {
+	out := make([]map[string]json.RawMessage, 0, len(parts))
+	for _, p := range parts {
+		var thought bool
+		if raw, ok := p["thought"]; ok && json.Unmarshal(raw, &thought) == nil && thought {
+			q := make(map[string]json.RawMessage, len(p))
+			for k, v := range p {
+				q[k] = v
+			}
+			if _, ok := q["text"]; ok {
+				q["text"] = json.RawMessage(`""`)
+			}
+			p = q
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// savedTurn is the State of a model turn: its parts (thought text blanked) and the tag used for local call IDs.
+type savedTurn struct {
+	Parts []map[string]json.RawMessage `json:"parts"`
+	Batch string                       `json:"batch"`
+}
+
+// newBatch returns a random tag that makes local call IDs unique across responses.
+func newBatch() string {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return "0"
+	}
+	return hex.EncodeToString(b)
+}
+
+// parseParts extracts non-thought text and function calls. Calls without a provider ID get local IDs made from batch,
+// which is stored in State so replay derives the same IDs.
+func parseParts(parts []map[string]json.RawMessage, batch string) (text string, calls []ai.ToolCall, ok bool) {
+	ok = true
+	for _, p := range parts {
+		var thought bool
+		if raw, exists := p["thought"]; exists && json.Unmarshal(raw, &thought) != nil {
+			ok = false
+			continue
+		}
+		if raw, exists := p["functionCall"]; exists {
+			var fc struct {
+				ID   string          `json:"id"`
+				Name string          `json:"name"`
+				Args json.RawMessage `json:"args"`
+			}
+			if json.Unmarshal(raw, &fc) != nil || fc.Name == "" {
+				ok = false
+				continue
+			}
+			args, valid := transport.ParseArguments(string(fc.Args))
+			if !valid {
+				ok = false
+				continue
+			}
+			id := fc.ID
+			if id == "" {
+				id = fmt.Sprintf("%s%s_%d", localPrefix, batch, len(calls))
+			}
+			calls = append(calls, ai.ToolCall{ID: id, Name: fc.Name, Arguments: args})
+			continue
+		}
+		if raw, exists := p["text"]; exists && !thought {
+			var s string
+			if json.Unmarshal(raw, &s) != nil {
+				ok = false
+				continue
+			}
+			text += s
 		}
 	}
-	return out, nil
+	return text, calls, ok
+}
+
+func providerID(id string) string {
+	if strings.HasPrefix(id, localPrefix) {
+		return ""
+	}
+	return id
+}
+
+func buildContents(messages []ai.Message) []any {
+	var contents []any
+	var responses []any
+	flush := func() {
+		if len(responses) > 0 {
+			contents = append(contents, map[string]any{"role": "user", "parts": responses})
+			responses = nil
+		}
+	}
+	for i, m := range messages {
+		if m.Role != ai.RoleTool {
+			flush()
+		}
+		switch m.Role {
+		case ai.RoleUser:
+			contents = append(contents, map[string]any{"role": "user", "parts": []any{map[string]string{"text": m.Text}}})
+		case ai.RoleAssistant:
+			if data, ok := transport.UnwrapState(name, m.State); ok {
+				var saved savedTurn
+				if json.Unmarshal(data, &saved) == nil && len(saved.Parts) > 0 {
+					if text, calls, valid := parseParts(saved.Parts, saved.Batch); valid && transport.SameTurn(m, text, calls) {
+						contents = append(contents, map[string]any{"role": "model", "parts": saved.Parts})
+						continue
+					}
+				}
+			}
+			var parts []any
+			if m.Text != "" {
+				parts = append(parts, map[string]string{"text": m.Text})
+			}
+			for _, c := range m.ToolCalls {
+				fc := map[string]any{"name": c.Name, "args": transport.Arguments(c.Arguments)}
+				if id := providerID(c.ID); id != "" {
+					fc["id"] = id
+				}
+				parts = append(parts, map[string]any{"functionCall": fc})
+			}
+			contents = append(contents, map[string]any{"role": "model", "parts": parts})
+		case ai.RoleTool:
+			res := m.ToolResult
+			call, _ := transport.FindCall(messages, i, res.CallID)
+			key := "output"
+			if res.IsError {
+				key = "error"
+			}
+			fr := map[string]any{"name": call.Name, "response": map[string]string{key: res.Content}}
+			if id := providerID(res.CallID); id != "" {
+				fr["id"] = id
+			}
+			responses = append(responses, map[string]any{"functionResponse": fr})
+		}
+	}
+	flush()
+	return contents
 }
