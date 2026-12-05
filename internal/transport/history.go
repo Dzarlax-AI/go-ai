@@ -65,13 +65,22 @@ func SameTurn(m ai.Message, text string, calls []ai.ToolCall) bool {
 	return true
 }
 
-// sameJSON compares JSON values semantically, so escaping and key order differences do not matter.
+// sameJSON compares JSON values semantically, ignoring escaping and key order. Numbers are compared by their exact
+// text, so large integers never collapse to the same float64; a differently written number only forces a rebuild.
 func sameJSON(a, b json.RawMessage) bool {
-	var x, y any
-	if json.Unmarshal(Arguments(a), &x) != nil || json.Unmarshal(Arguments(b), &y) != nil {
-		return false
+	x, okX := decodeExact(Arguments(a))
+	y, okY := decodeExact(Arguments(b))
+	return okX && okY && reflect.DeepEqual(x, y)
+}
+
+func decodeExact(raw json.RawMessage) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil || dec.More() {
+		return nil, false
 	}
-	return reflect.DeepEqual(x, y)
+	return v, true
 }
 
 // Arguments returns raw, or an empty JSON object when raw is empty.

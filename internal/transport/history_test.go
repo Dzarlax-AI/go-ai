@@ -1,0 +1,24 @@
+package transport
+
+import (
+	"encoding/json"
+	"testing"
+
+	ai "github.com/Dzarlax-AI/go-ai"
+)
+
+func TestSameTurnArguments(t *testing.T) {
+	call := func(args string) []ai.ToolCall {
+		return []ai.ToolCall{{ID: "c", Name: "a", Arguments: json.RawMessage(args)}}
+	}
+	m := ai.Message{Text: "t", ToolCalls: call(`{"n":9007199254740993,"s":"a & b"}`)}
+	for args, want := range map[string]bool{
+		`{"s":"a & b","n":9007199254740993}`: true,
+		`{"n":9007199254740992,"s":"a & b"}`: false,
+		`{"n":9007199254740993,"s":"a & c"}`: false,
+	} {
+		if got := SameTurn(m, "t", call(args)); got != want {
+			t.Fatalf("%s: got %v", args, got)
+		}
+	}
+}
