@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 
 	ai "github.com/Dzarlax-AI/go-ai"
@@ -284,10 +285,16 @@ func providerID(id string) string {
 
 func buildContents(messages []ai.Message) []any {
 	var contents []any
-	var responses []any
+	var responses []orderedResponse
 	flush := func() {
 		if len(responses) > 0 {
-			contents = append(contents, map[string]any{"role": "user", "parts": responses})
+			// Gemini pairs results without IDs with calls by name and order, so send results in call order.
+			sort.SliceStable(responses, func(a, b int) bool { return responses[a].pos.less(responses[b].pos) })
+			parts := make([]any, len(responses))
+			for i, r := range responses {
+				parts[i] = r.part
+			}
+			contents = append(contents, map[string]any{"role": "user", "parts": parts})
 			responses = nil
 		}
 	}
@@ -322,7 +329,7 @@ func buildContents(messages []ai.Message) []any {
 			contents = append(contents, map[string]any{"role": "model", "parts": parts})
 		case ai.RoleTool:
 			res := m.ToolResult
-			call, _ := transport.FindCall(messages, i, res.CallID)
+			call, pos := findCall(messages, i, res.CallID)
 			key := "output"
 			if res.IsError {
 				key = "error"
@@ -331,9 +338,32 @@ func buildContents(messages []ai.Message) []any {
 			if id := providerID(res.CallID); id != "" {
 				fr["id"] = id
 			}
-			responses = append(responses, map[string]any{"functionResponse": fr})
+			responses = append(responses, orderedResponse{pos: pos, part: map[string]any{"functionResponse": fr}})
 		}
 	}
 	flush()
 	return contents
+}
+
+type callPos struct{ message, index int }
+
+func (p callPos) less(q callPos) bool {
+	return p.message < q.message || (p.message == q.message && p.index < q.index)
+}
+
+type orderedResponse struct {
+	pos  callPos
+	part map[string]any
+}
+
+// findCall returns the tool call with id from the assistant messages before index before, and its position.
+func findCall(messages []ai.Message, before int, id string) (ai.ToolCall, callPos) {
+	for i := before - 1; i >= 0; i-- {
+		for j, c := range messages[i].ToolCalls {
+			if c.ID == id {
+				return c, callPos{i, j}
+			}
+		}
+	}
+	return ai.ToolCall{}, callPos{}
 }

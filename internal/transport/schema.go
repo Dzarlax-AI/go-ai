@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -17,8 +18,8 @@ func Schema(raw json.RawMessage, strict bool) (map[string]any, error) {
 	if len(raw) > MaxSchema {
 		return nil, errors.New("schema too large")
 	}
-	var root map[string]any
-	if json.Unmarshal(raw, &root) != nil || root == nil {
+	root, ok := decodeObject(raw)
+	if !ok {
 		return nil, errors.New("invalid schema")
 	}
 	count := 0
@@ -224,3 +225,14 @@ func makeNullable(m map[string]any) {
 }
 
 func isNullType(v any) bool { s, ok := v.(string); return ok && s == "null" }
+
+// decodeObject decodes a JSON object keeping numbers as json.Number, so forwarded values are not rounded.
+func decodeObject(raw json.RawMessage) (map[string]any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var root map[string]any
+	if dec.Decode(&root) != nil || root == nil || dec.More() {
+		return nil, false
+	}
+	return root, true
+}

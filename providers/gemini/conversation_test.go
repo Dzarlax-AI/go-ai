@@ -191,3 +191,21 @@ func TestReplayKeepsSignaturesWithHTMLCharacters(t *testing.T) {
 		t.Fatalf("signature lost: %s", c.raw)
 	}
 }
+
+func TestIDlessResultsFollowCallOrder(t *testing.T) {
+	c := &capture{}
+	resp, err := newClient(c, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"weather","args":{"city":"Paris"}}},{"functionCall":{"name":"weather","args":{"city":"London"}}}]}}]}`).Generate(context.Background(), ai.Request{Model: "m", Prompt: "x", Tools: []ai.Tool{{Name: "weather"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paris, london := resp.ToolCalls[0].ID, resp.ToolCalls[1].ID
+	req := ai.Request{Model: "m", Tools: []ai.Tool{{Name: "weather"}}, Messages: []ai.Message{{Role: ai.RoleUser, Text: "x"}, resp.Message,
+		{Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: london, Content: "London rain"}},
+		{Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: paris, Content: "Paris sun"}}}}
+	if _, err := newClient(c, okText).Generate(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Index(c.raw, "Paris sun") > strings.Index(c.raw, "London rain") {
+		t.Fatalf("results must follow call order: %s", c.raw)
+	}
+}

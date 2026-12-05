@@ -83,7 +83,7 @@ func jsonObjectOrEmpty(raw json.RawMessage) bool {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return true
 	}
-	var v map[string]any
+	var v map[string]json.RawMessage
 	return json.Unmarshal(raw, &v) == nil && v != nil
 }
 

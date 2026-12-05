@@ -97,8 +97,11 @@ func TestAllProvidersSharedContract(t *testing.T) {
 				}
 			}
 			status = 302
-			if _, err := p.Generate(context.Background(), good); err == nil || calls.Load() == 0 {
-				t.Fatal("redirect must not be followed")
+			before := calls.Load()
+			_, err := p.Generate(context.Background(), good)
+			var redirect *ai.Error
+			if !errors.As(err, &redirect) || redirect.Kind != "http" || redirect.StatusCode != 302 || calls.Load() != before+1 {
+				t.Fatalf("redirect must not be followed: %v, calls %d", err, calls.Load()-before)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()

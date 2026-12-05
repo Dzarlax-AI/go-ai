@@ -96,7 +96,7 @@ func ParseArguments(raw string) (json.RawMessage, bool) {
 	if strings.TrimSpace(raw) == "" {
 		return json.RawMessage("{}"), true
 	}
-	var v map[string]any
+	var v map[string]json.RawMessage
 	if json.Unmarshal([]byte(raw), &v) != nil || v == nil {
 		return nil, false
 	}
@@ -137,8 +137,8 @@ func ToolSchema(raw json.RawMessage, strict bool) (map[string]any, error) {
 	if len(raw) > MaxSchema {
 		return nil, errors.New("schema too large")
 	}
-	var root map[string]any
-	if json.Unmarshal(raw, &root) != nil || root == nil {
+	root, ok := decodeObject(raw)
+	if !ok {
 		return nil, errors.New("invalid schema")
 	}
 	if t, _ := root["type"].(string); strings.ToLower(t) != "object" {

@@ -200,6 +200,9 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	}
 	delete(stored, "reasoning")
 	delete(stored, "reasoning_content")
+	if details, ok := stored["reasoning_details"]; ok {
+		stored["reasoning_details"] = signedDetails(details)
+	}
 	stored["role"] = json.RawMessage(`"assistant"`)
 	out.Status = ai.Complete
 	out.Text = text
@@ -275,4 +278,29 @@ func buildMessages(messages []ai.Message) []any {
 		}
 	}
 	return out
+}
+
+// signedDetails drops unsigned readable reasoning text, which providers do not need back, and keeps encrypted,
+// summary and signed text entries unchanged and in order.
+func signedDetails(raw json.RawMessage) json.RawMessage {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return raw
+	}
+	kept := make([]json.RawMessage, 0, len(items))
+	for _, item := range items {
+		var d struct {
+			Type      string  `json:"type"`
+			Signature *string `json:"signature"`
+		}
+		if json.Unmarshal(item, &d) == nil && d.Type == "reasoning.text" && (d.Signature == nil || *d.Signature == "") {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	b, err := json.Marshal(kept)
+	if err != nil {
+		return raw
+	}
+	return b
 }

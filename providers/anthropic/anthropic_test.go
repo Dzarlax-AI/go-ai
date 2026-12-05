@@ -238,9 +238,22 @@ func TestToolChoice(t *testing.T) {
 		}
 	}
 	f := &rt{}
-	gen(t, f, ai.Request{Prompt: "x", Tools: tools})
+	if _, err := gen(t, f, ai.Request{Prompt: "x", Tools: tools}); err != nil || f.calls != 1 {
+		t.Fatalf("default tool choice request failed: %v, calls %d", err, f.calls)
+	}
 	if _, ok := f.body["tool_choice"]; ok {
 		t.Fatal("tool_choice should be omitted")
+	}
+	budget := 2048
+	for _, tc := range []ai.ToolChoice{{Mode: ai.ToolRequired}, {Mode: ai.ToolForce, Name: "a"}} {
+		f := &rt{}
+		if _, err := gen(t, f, ai.Request{Prompt: "x", Tools: tools, ToolChoice: tc, Reasoning: &ai.Reasoning{BudgetTokens: &budget}}); kind(err) != "unsupported" || f.calls != 0 {
+			t.Fatalf("budget with %v: %v, calls %d", tc, err, f.calls)
+		}
+	}
+	f = &rt{}
+	if _, err := gen(t, f, ai.Request{Prompt: "x", Tools: tools, ToolChoice: ai.ToolChoice{Mode: ai.ToolAuto}, Reasoning: &ai.Reasoning{BudgetTokens: &budget}}); err != nil {
+		t.Fatalf("budget with auto: %v", err)
 	}
 }
 

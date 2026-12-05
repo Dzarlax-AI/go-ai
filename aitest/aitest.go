@@ -2,7 +2,9 @@
 package aitest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -88,20 +90,61 @@ func (p *Provider) applyDefaults(resp ai.Response, r ai.Request) ai.Response {
 	if resp.Status == "" {
 		resp.Status = ai.Complete
 	}
-	resp.ToolCalls = copyCalls(resp.ToolCalls)
-	resp.Message.ToolCalls = copyCalls(resp.Message.ToolCalls)
+	resp.ToolCalls = normalizeCalls(resp.ToolCalls)
+	resp.Message.ToolCalls = normalizeCalls(resp.Message.ToolCalls)
+	used := map[string]bool{}
+	for _, c := range append(append([]ai.ToolCall(nil), resp.ToolCalls...), resp.Message.ToolCalls...) {
+		if c.ID != "" {
+			used[c.ID] = true
+		}
+	}
 	p.mu.Lock()
+	next := func() string {
+		for {
+			p.nextID++
+			if id := fmt.Sprintf("call_%d", p.nextID); !used[id] {
+				used[id] = true
+				return id
+			}
+		}
+	}
 	for i := range resp.ToolCalls {
 		if resp.ToolCalls[i].ID == "" {
-			p.nextID++
-			resp.ToolCalls[i].ID = fmt.Sprintf("call_%d", p.nextID)
+			resp.ToolCalls[i].ID = next()
+		}
+	}
+	// An explicit message's call without an ID takes the ID of the matching response call, so both agree.
+	for i := range resp.Message.ToolCalls {
+		c := &resp.Message.ToolCalls[i]
+		if c.ID == "" {
+			if i < len(resp.ToolCalls) && resp.ToolCalls[i].Name == c.Name {
+				c.ID = resp.ToolCalls[i].ID
+			} else {
+				c.ID = next()
+			}
 		}
 	}
 	p.mu.Unlock()
-	if resp.Status == ai.Complete && resp.Message.Role == "" {
-		resp.Message = ai.Message{Role: ai.RoleAssistant, Text: resp.Text, ToolCalls: copyCalls(resp.ToolCalls)}
+	if resp.Message.Role == "" {
+		switch {
+		case resp.Status == ai.Complete:
+			resp.Message = ai.Message{Role: ai.RoleAssistant, Text: resp.Text, ToolCalls: copyCalls(resp.ToolCalls)}
+		case resp.Status == ai.Incomplete && resp.Text != "":
+			resp.Message = ai.Message{Role: ai.RoleAssistant, Text: resp.Text}
+		}
 	}
 	return resp
+}
+
+// normalizeCalls copies calls and replaces empty arguments with an empty JSON object, as real providers do.
+func normalizeCalls(c []ai.ToolCall) []ai.ToolCall {
+	c = copyCalls(c)
+	for i := range c {
+		if len(bytes.TrimSpace(c[i].Arguments)) == 0 {
+			c[i].Arguments = json.RawMessage("{}")
+		}
+	}
+	return c
 }
 
 // Reply returns a complete text response.

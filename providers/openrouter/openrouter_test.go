@@ -324,3 +324,18 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("%+v", out.Usage)
 	}
 }
+
+func TestUnsignedReasoningTextNotStored(t *testing.T) {
+	resp := `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"}}],"reasoning_details":[` +
+		`{"type":"reasoning.text","text":"readable plain thoughts","signature":null},` +
+		`{"type":"reasoning.encrypted","data":"ENC"},` +
+		`{"type":"reasoning.text","text":"signed thoughts","signature":"SIG"}]}}]}`
+	out, err, _ := run(t, ai.Request{Model: "m", Prompt: "x", Tools: []ai.Tool{{Name: "f"}}}, 200, resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := string(out.Message.State)
+	if strings.Contains(state, "readable plain thoughts") || !strings.Contains(state, "ENC") || !strings.Contains(state, `"signature":"SIG"`) || strings.Index(state, "ENC") > strings.Index(state, "SIG") {
+		t.Fatalf("state: %s", state)
+	}
+}

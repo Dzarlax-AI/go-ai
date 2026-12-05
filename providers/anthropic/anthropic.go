@@ -83,6 +83,10 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			if n < 1024 || n >= maxTokens {
 				return out, ai.NewError(name, "invalid_options", nil)
 			}
+			// Manual extended thinking accepts only auto or none tool choice.
+			if r.ToolChoice.Mode == ai.ToolRequired || r.ToolChoice.Mode == ai.ToolForce {
+				return out, transport.Unsupported(name)
+			}
 			body["thinking"] = map[string]any{"type": "enabled", "budget_tokens": n}
 		} else {
 			switch rs.Effort {

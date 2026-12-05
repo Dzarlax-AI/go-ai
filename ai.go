@@ -95,7 +95,9 @@ const (
 	EffortXHigh   Effort = "xhigh"
 )
 
-// Reasoning sets either a provider-neutral effort level or a token budget, not both. Reasoning text is never returned.
+// Reasoning sets either a provider-neutral effort level or a token budget, not both. Readable reasoning is never
+// returned in Response.Text or Message.Text; Message.State can contain signed reasoning blocks (for example Claude
+// thinking) that providers require back unchanged.
 type Reasoning struct {
 	Effort       Effort
 	BudgetTokens *int

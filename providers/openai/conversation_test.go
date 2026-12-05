@@ -116,7 +116,10 @@ func TestToolCallsAndReplay(t *testing.T) {
 	}
 
 	foreign := resp.Message
-	foreign.State = json.RawMessage(`{"provider":"gemini","data":[]}`)
+	foreign.State = json.RawMessage(strings.Replace(string(resp.Message.State), `"provider":"openai"`, `"provider":"gemini"`, 1))
+	if string(foreign.State) == string(resp.Message.State) {
+		t.Fatal("provider tag not replaced")
+	}
 	req.Messages[1] = foreign
 	if _, err := newClient(c, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}`).Generate(context.Background(), req); err != nil {
 		t.Fatal(err)

@@ -8,8 +8,9 @@
 - Function calling: `Request.Tools`, `Request.ToolChoice` (`auto`, `none`, `required`, a named tool), several `Response.ToolCalls` per response, and tool results with `CallID` and `IsError`. Optional strict tool schemas. The library does not run a tool loop.
 - `Response.Message`, the assistant turn to append to history, with opaque `Message.State` that replays OpenAI reasoning items, Gemini thought signatures, Claude thinking blocks and OpenRouter reasoning details.
 - `Response.IncompleteReason` (`max_output_tokens`, `content_filter`, `other`).
-- `Request.Reasoning`: a provider-neutral effort level or a token budget, mapped to each provider. Reasoning text is never returned.
+- `Request.Reasoning`: a provider-neutral effort level or a token budget, mapped to each provider. Readable reasoning is never returned in response text; opaque `Message.State` can contain signed reasoning blocks (Claude thinking) that must be sent back unchanged, so do not display or log State.
 - Error kinds `unsupported` and `invalid_request`, returned before any HTTP request.
+- Gemini tool results without provider call IDs are sent in call order, so results of parallel calls to the same tool are not swapped.
 - Providers `anthropic` (Claude Messages API, version `2026-10-21`) and `openrouter` (Chat Completions, including errors reported in HTTP 200 bodies).
 - Package `aitest` with a scripted fake provider for consumers' tests.
 

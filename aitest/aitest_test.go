@@ -193,3 +193,29 @@ func TestConcurrent(t *testing.T) {
 		t.Fatalf("ids=%d remaining=%d requests=%d", len(ids), p.Remaining(), len(p.Requests()))
 	}
 }
+
+func TestDefaultsMatchRealProviders(t *testing.T) {
+	p := aitest.New(
+		aitest.Calls(ai.ToolCall{ID: "call_1", Name: "a"}, ai.ToolCall{Name: "b"}),
+		aitest.Respond(ai.Response{Status: ai.Incomplete, Text: "partial"}),
+		aitest.Respond(ai.Response{Status: ai.Refusal}),
+		aitest.Respond(ai.Response{ToolCalls: []ai.ToolCall{{Name: "a"}}, Message: ai.Message{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{Name: "a"}}}}),
+	)
+	ctx := context.Background()
+	r, err := p.Generate(ctx, ai.Request{Model: "m"})
+	if err != nil || r.ToolCalls[0].ID == r.ToolCalls[1].ID || string(r.ToolCalls[1].Arguments) != "{}" || string(r.Message.ToolCalls[0].Arguments) != "{}" {
+		t.Fatalf("calls: %+v %v", r.ToolCalls, err)
+	}
+	r, _ = p.Generate(ctx, ai.Request{Model: "m"})
+	if r.Message.Role != ai.RoleAssistant || r.Message.Text != "partial" {
+		t.Fatalf("incomplete message: %+v", r.Message)
+	}
+	r, _ = p.Generate(ctx, ai.Request{Model: "m"})
+	if r.Message.Role != "" {
+		t.Fatalf("refusal must have no message: %+v", r.Message)
+	}
+	r, _ = p.Generate(ctx, ai.Request{Model: "m"})
+	if r.ToolCalls[0].ID == "" || r.Message.ToolCalls[0].ID != r.ToolCalls[0].ID {
+		t.Fatalf("explicit message IDs must match: %+v %+v", r.ToolCalls, r.Message.ToolCalls)
+	}
+}
