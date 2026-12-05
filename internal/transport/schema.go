@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"sort"
 	"strings"
 )
@@ -231,8 +232,14 @@ func decodeObject(raw json.RawMessage) (map[string]any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var root map[string]any
-	if dec.Decode(&root) != nil || root == nil || dec.More() {
+	if dec.Decode(&root) != nil || root == nil || !atEOF(dec) {
 		return nil, false
 	}
 	return root, true
+}
+
+// atEOF reports whether dec has no data left. Decoder.More is not enough: it returns false for a trailing ']' or '}'.
+func atEOF(dec *json.Decoder) bool {
+	_, err := dec.Token()
+	return err == io.EOF
 }

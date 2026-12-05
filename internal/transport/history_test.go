@@ -42,3 +42,19 @@ func TestLargeNumbers(t *testing.T) {
 		t.Fatal("object check")
 	}
 }
+
+func TestTrailingDataRejected(t *testing.T) {
+	for _, raw := range []string{`{"type":"object"}]`, `{"type":"object"}}`, `{"type":"object"} {}`, `{"type":"object"} x`} {
+		for _, strict := range []bool{false, true} {
+			if _, err := ToolSchema(json.RawMessage(raw), strict); err == nil {
+				t.Fatalf("strict=%v accepted %s", strict, raw)
+			}
+		}
+		if sameJSON(json.RawMessage(raw), json.RawMessage(`{"type":"object"}`)) {
+			t.Fatalf("sameJSON accepted %s", raw)
+		}
+	}
+	if _, err := ToolSchema(json.RawMessage(" {\"type\":\"object\"} \n"), false); err != nil {
+		t.Fatalf("whitespace rejected: %v", err)
+	}
+}

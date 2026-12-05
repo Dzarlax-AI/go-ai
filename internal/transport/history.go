@@ -77,7 +77,7 @@ func decodeExact(raw json.RawMessage) (any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
-	if dec.Decode(&v) != nil || dec.More() {
+	if dec.Decode(&v) != nil || !atEOF(dec) {
 		return nil, false
 	}
 	return v, true
