@@ -2,6 +2,7 @@ package transport
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"regexp"
 
@@ -12,6 +13,16 @@ var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 const maxCallID = 256
 
+// MaxImages is the most images one request may carry.
+const MaxImages = 8
+
+var imageMIME = map[string]bool{"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true}
+
+// DataURL is the data: URL form of an image, as OpenAI and OpenRouter expect.
+func DataURL(img ai.Image) string {
+	return "data:" + img.MIME + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
+}
+
 // validateConversation checks messages, tools, tool choice and reasoning before any network activity.
 func validateConversation(r ai.Request, provider string) error {
 	bad := func() error { return ai.NewError(provider, "invalid_request", nil) }
@@ -19,10 +30,23 @@ func validateConversation(r ai.Request, provider string) error {
 		return bad()
 	}
 	calls := map[string]bool{}
+	images := 0
 	for _, m := range r.Messages {
+		if m.Role != ai.RoleUser && len(m.Images) > 0 {
+			return bad()
+		}
 		switch m.Role {
 		case ai.RoleUser:
-			if m.Text == "" || len(m.ToolCalls) > 0 || m.ToolResult != nil {
+			if (m.Text == "" && len(m.Images) == 0) || len(m.ToolCalls) > 0 || m.ToolResult != nil {
+				return bad()
+			}
+			for _, img := range m.Images {
+				if !imageMIME[img.MIME] || len(img.Data) == 0 {
+					return bad()
+				}
+			}
+			images += len(m.Images)
+			if images > MaxImages {
 				return bad()
 			}
 		case ai.RoleAssistant:

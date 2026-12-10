@@ -51,17 +51,28 @@ const (
 	RoleTool      Role = "tool"
 )
 
-// Message is one conversation turn. A user message carries Text; an assistant message carries Text and/or ToolCalls;
+// Message is one conversation turn. A user message carries Text and/or Images; an assistant message carries Text and/or ToolCalls;
 // a tool message carries ToolResult.
 type Message struct {
-	Role       Role
-	Text       string
+	Role Role
+	Text string
+	// Images are attached to a user message, sent before its Text. A user message may have no Text if it has images.
+	// Allowed only on RoleUser; see Image for the limits.
+	Images     []Image `json:",omitempty"`
 	ToolCalls  []ToolCall
 	ToolResult *ToolResult
 	// State is opaque provider data (reasoning items, thought signatures) that some providers require to be sent back
 	// unchanged. Store it with the message and return it as is. It is used only by the provider that produced it and
 	// only while Text and ToolCalls still match it; otherwise the turn is rebuilt from Text and ToolCalls.
 	State json.RawMessage `json:",omitempty"`
+}
+
+// Image is an image attached to a user message. MIME is one of image/jpeg, image/png, image/webp or image/gif, and
+// Data holds the raw encoded file (not base64). A request carries at most 8 images, and the whole serialized request
+// must fit the library's 8 MiB cap, so large photos should be downscaled by the caller.
+type Image struct {
+	MIME string
+	Data []byte
 }
 
 // ToolCall is a model request to run a tool. Arguments is a JSON object.

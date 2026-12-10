@@ -1,0 +1,6 @@
+package openai
+
+// Bodies produced by v0.3.0 for plainRequest.
+const goldenPlain = `{"input":[{"content":"q","role":"user"},{"arguments":"{}","call_id":"c1","name":"look","type":"function_call"},{"arguments":"{\"a\":1}","call_id":"c2","name":"peek","type":"function_call"},{"call_id":"c1","output":"r1","type":"function_call_output"},{"call_id":"c2","output":"{\"error\":\"r2\"}","type":"function_call_output"},{"content":"next","role":"user"}],"instructions":"sys","model":"m","store":false,"tools":[{"name":"look","parameters":{"properties":{},"type":"object"},"strict":false,"type":"function"},{"name":"peek","parameters":{"properties":{},"type":"object"},"strict":false,"type":"function"}]}`
+
+const goldenImages = `[{"content":"q","role":"user"},{"arguments":"{}","call_id":"c1","name":"look","type":"function_call"},{"arguments":"{\"a\":1}","call_id":"c2","name":"peek","type":"function_call"},{"call_id":"c1","output":"r1","type":"function_call_output"},{"call_id":"c2","output":"{\"error\":\"r2\"}","type":"function_call_output"},{"content":[{"image_url":"data:image/png;base64,AQI=","type":"input_image"},{"image_url":"data:image/jpeg;base64,CQ==","type":"input_image"},{"text":"look at this","type":"input_text"}],"role":"user"},{"content":"seen","role":"assistant"},{"content":[{"image_url":"data:image/webp;base64,AQ==","type":"input_image"}],"role":"user"}]`

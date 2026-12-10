@@ -30,6 +30,22 @@ Message roles are `user`, `assistant` and `tool`. A tool message carries a `Tool
 
 Tool parameters are passed through unchanged after basic checks (a JSON object with `type: "object"`, size and depth limits), because tool schemas, for example from MCP servers, often use keywords structured output rejects. `Tool.Strict` requests provider-enforced arguments and applies the structured-output normalization below. Gemini has no per-tool strict mode and returns `unsupported`.
 
+## Images
+
+Attach images to a user message with `Images`. `Data` is the raw file (the library encodes it for each provider); `MIME` is `image/jpeg`, `image/png`, `image/webp` or `image/gif`. A request takes at most 8 images, only on user messages (text may be empty), and the whole request must stay under 8 MiB after base64 encoding, so downscale large photos first.
+
+```go
+photo, _ := os.ReadFile("receipt.jpg")
+resp, err := provider.Generate(ctx, ai.Request{
+	Model: model,
+	Messages: []ai.Message{{
+		Role:   ai.RoleUser,
+		Text:   "What is the total on this receipt?",
+		Images: []ai.Image{{MIME: "image/jpeg", Data: photo}},
+	}},
+})
+```
+
 ## Reasoning
 
 `Reasoning` sets either an effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) or `BudgetTokens`, not both.
