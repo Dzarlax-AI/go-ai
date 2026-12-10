@@ -48,8 +48,8 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		return out, ai.NewError(name, "invalid_schema", nil)
 	}
 	messages := make([]any, 0, len(r.Messages)+2)
-	if r.Instructions != "" {
-		messages = append(messages, map[string]any{"role": "system", "content": r.Instructions})
+	if sys := r.SystemText(); sys != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": sys})
 	}
 	if len(r.Messages) == 0 {
 		messages = append(messages, map[string]any{"role": "user", "content": r.Prompt})

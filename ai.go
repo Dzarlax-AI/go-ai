@@ -17,14 +17,30 @@ type Provider interface {
 type Request struct {
 	Purpose, Model, Prompt string
 	// Instructions are system-level guidance sent through the provider's dedicated field.
-	Instructions    string
-	Messages        []Message
-	Tools           []Tool
-	ToolChoice      ToolChoice
-	Reasoning       *Reasoning
-	Schema          json.RawMessage
-	Temperature     *float64
-	MaxOutputTokens *int
+	Instructions string
+	// StableInstructions is system-level guidance that stays the same across requests (persona, rules), sent before
+	// Instructions; the two are joined by a blank line. Providers with explicit prompt caching (Anthropic) mark the
+	// prefix up to it, and the conversation, as cacheable; the others send the joined text as one system prompt and
+	// rely on their automatic prefix caching. Leave it empty to send no cache marks.
+	StableInstructions string
+	Messages           []Message
+	Tools              []Tool
+	ToolChoice         ToolChoice
+	Reasoning          *Reasoning
+	Schema             json.RawMessage
+	Temperature        *float64
+	MaxOutputTokens    *int
+}
+
+// SystemText returns StableInstructions and Instructions joined by a blank line, for providers that take one system text.
+func (r Request) SystemText() string {
+	switch {
+	case r.StableInstructions == "":
+		return r.Instructions
+	case r.Instructions == "":
+		return r.StableInstructions
+	}
+	return r.StableInstructions + "\n\n" + r.Instructions
 }
 
 type Role string

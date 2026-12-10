@@ -35,8 +35,8 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		}
 		body["input"] = input
 	}
-	if r.Instructions != "" {
-		body["instructions"] = r.Instructions
+	if sys := r.SystemText(); sys != "" {
+		body["instructions"] = sys
 	}
 	if r.Temperature != nil {
 		body["temperature"] = *r.Temperature

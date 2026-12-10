@@ -37,13 +37,27 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		maxTokens = *r.MaxOutputTokens
 	}
 	body := map[string]any{"model": r.Model, "max_tokens": maxTokens}
-	if r.Instructions != "" {
+	cache := r.StableInstructions != ""
+	switch {
+	case cache:
+		// Cache order is tools, system, messages: a mark on the stable block covers the tools too.
+		system := []any{withCache(textBlock(r.StableInstructions))}
+		if r.Instructions != "" {
+			system = append(system, textBlock(r.Instructions))
+		}
+		body["system"] = system
+	case r.Instructions != "":
 		body["system"] = r.Instructions
 	}
 	if len(r.Messages) == 0 {
 		body["messages"] = []any{map[string]any{"role": "user", "content": r.Prompt}}
 	} else {
-		body["messages"] = buildMessages(r.Messages)
+		messages := buildMessages(r.Messages)
+		if cache {
+			// A mark on the last block lets the next call of a tool loop reuse the whole conversation.
+			markLast(messages)
+		}
+		body["messages"] = messages
 	}
 	if len(r.Tools) > 0 {
 		tools := make([]any, 0, len(r.Tools))
@@ -213,6 +227,26 @@ func parseContent(blocks []json.RawMessage) (text string, calls []ai.ToolCall, o
 }
 
 func textBlock(s string) map[string]any { return map[string]any{"type": "text", "text": s} }
+
+func withCache(blk map[string]any) map[string]any {
+	blk["cache_control"] = map[string]any{"type": "ephemeral"}
+	return blk
+}
+
+// markLast puts a cache mark on the last content block of the last message, if it is a block this package built.
+func markLast(messages []any) {
+	if len(messages) == 0 {
+		return
+	}
+	msg, _ := messages[len(messages)-1].(map[string]any)
+	content, _ := msg["content"].([]any)
+	if len(content) == 0 {
+		return
+	}
+	if blk, ok := content[len(content)-1].(map[string]any); ok {
+		withCache(blk)
+	}
+}
 
 func buildMessages(messages []ai.Message) []any {
 	out := make([]any, 0, len(messages))

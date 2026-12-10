@@ -197,3 +197,15 @@ func TestReasoningWithoutEncryptedContentIsRebuilt(t *testing.T) {
 		t.Fatalf("unreplayable reasoning must be rebuilt without item IDs: %s", c.raw)
 	}
 }
+
+func TestStableInstructionsJoined(t *testing.T) {
+	c := &capture{}
+	_, err := newClient(c, `{"status":"completed","output":[{"content":[{"type":"output_text","text":"ok"}]}]}`).Generate(context.Background(),
+		ai.Request{Model: "m", Prompt: "hi", StableInstructions: "persona", Instructions: "now"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.body["instructions"] != "persona\n\nnow" || strings.Contains(c.raw, "cache_control") {
+		t.Fatalf("body: %s", c.raw)
+	}
+}
