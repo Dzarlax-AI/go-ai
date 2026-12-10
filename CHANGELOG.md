@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `Request.StableInstructions`: system guidance that stays the same across requests, sent before `Instructions` (joined by a blank line; `Request.SystemText` returns the joined text). Anthropic marks it, and the last message, with `cache_control: ephemeral`, so repeated calls (a tool loop, the next turn) read the prefix from Claude's prompt cache. OpenAI, Gemini and OpenRouter send the joined text as before and rely on their automatic prefix caching. Requests without it are unchanged.
+
 ## v0.2.0 — 2026-12-05
 
 ### Added

@@ -61,8 +61,8 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		contents = buildContents(r.Messages)
 	}
 	body := map[string]any{"contents": contents, "generationConfig": config}
-	if r.Instructions != "" {
-		body["systemInstruction"] = map[string]any{"parts": []any{map[string]string{"text": r.Instructions}}}
+	if sys := r.SystemText(); sys != "" {
+		body["systemInstruction"] = map[string]any{"parts": []any{map[string]string{"text": sys}}}
 	}
 	if len(r.Tools) > 0 {
 		decls := make([]any, 0, len(r.Tools))
