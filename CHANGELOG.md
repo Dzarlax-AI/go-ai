@@ -4,6 +4,12 @@
 
 ### Added
 
+- Image input: `Message.Images` (`ai.Image{MIME, Data}`) on user messages, sent before the message text. Supported by all four providers (Claude `image` blocks, OpenAI Responses `input_image`, Gemini `inlineData`, OpenRouter `image_url` data URLs). MIME must be `image/jpeg`, `image/png`, `image/webp` or `image/gif`; `Data` must not be empty; at most 8 images per request; images are allowed only on user messages, which may have no text if they carry images. Invalid input fails with `invalid_request` before any HTTP request. The 8 MiB cap on the serialized request is unchanged, and base64 adds about a third to image size. Requests without images are unchanged byte for byte.
+
+## v0.3.0
+
+### Added
+
 - `Request.StableInstructions`: system guidance that stays the same across requests, sent before `Instructions` (joined by a blank line; `Request.SystemText` returns the joined text). Anthropic marks it, and the last message, with `cache_control: ephemeral`, so repeated calls (a tool loop, the next turn) read the prefix from Claude's prompt cache. OpenAI, Gemini and OpenRouter send the joined text as before and rely on their automatic prefix caching. Requests without it are unchanged.
 
 ## v0.2.0 — 2026-12-05

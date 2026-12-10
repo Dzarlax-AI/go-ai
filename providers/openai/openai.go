@@ -199,7 +199,18 @@ func buildInput(messages []ai.Message) ([]any, error) {
 	for _, m := range messages {
 		switch m.Role {
 		case ai.RoleUser:
-			input = append(input, map[string]any{"role": "user", "content": m.Text})
+			if len(m.Images) == 0 {
+				input = append(input, map[string]any{"role": "user", "content": m.Text})
+				break
+			}
+			parts := make([]any, 0, len(m.Images)+1)
+			for _, img := range m.Images {
+				parts = append(parts, map[string]any{"type": "input_image", "image_url": transport.DataURL(img)})
+			}
+			if m.Text != "" {
+				parts = append(parts, map[string]any{"type": "input_text", "text": m.Text})
+			}
+			input = append(input, map[string]any{"role": "user", "content": parts})
 		case ai.RoleAssistant:
 			if data, ok := transport.UnwrapState(name, m.State); ok {
 				var items []json.RawMessage

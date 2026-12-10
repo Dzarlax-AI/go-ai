@@ -4,6 +4,7 @@ package gemini
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -304,7 +305,15 @@ func buildContents(messages []ai.Message) []any {
 		}
 		switch m.Role {
 		case ai.RoleUser:
-			contents = append(contents, map[string]any{"role": "user", "parts": []any{map[string]string{"text": m.Text}}})
+			parts := make([]any, 0, len(m.Images)+1)
+			for _, img := range m.Images {
+				parts = append(parts, map[string]any{"inlineData": map[string]string{
+					"mimeType": img.MIME, "data": base64.StdEncoding.EncodeToString(img.Data)}})
+			}
+			if m.Text != "" {
+				parts = append(parts, map[string]string{"text": m.Text})
+			}
+			contents = append(contents, map[string]any{"role": "user", "parts": parts})
 		case ai.RoleAssistant:
 			if data, ok := transport.UnwrapState(name, m.State); ok {
 				var saved savedTurn

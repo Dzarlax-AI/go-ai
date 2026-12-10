@@ -3,6 +3,7 @@ package anthropic
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 
@@ -254,7 +255,7 @@ func buildMessages(messages []ai.Message) []any {
 		m := messages[i]
 		switch m.Role {
 		case ai.RoleUser:
-			out = append(out, map[string]any{"role": "user", "content": []any{textBlock(m.Text)}})
+			out = append(out, map[string]any{"role": "user", "content": userContent(m)})
 		case ai.RoleAssistant:
 			out = append(out, map[string]any{"role": "assistant", "content": assistantContent(m)})
 		case ai.RoleTool:
@@ -268,7 +269,7 @@ func buildMessages(messages []ai.Message) []any {
 				content = append(content, blk)
 			}
 			if i < len(messages) && messages[i].Role == ai.RoleUser {
-				content = append(content, textBlock(messages[i].Text))
+				content = append(content, userContent(messages[i])...)
 			} else {
 				i--
 			}
@@ -276,6 +277,20 @@ func buildMessages(messages []ai.Message) []any {
 		}
 	}
 	return out
+}
+
+// userContent encodes a user message: image blocks first, then a text block if there is text.
+func userContent(m ai.Message) []any {
+	content := make([]any, 0, len(m.Images)+1)
+	for _, img := range m.Images {
+		content = append(content, map[string]any{"type": "image", "source": map[string]any{
+			"type": "base64", "media_type": img.MIME, "data": base64.StdEncoding.EncodeToString(img.Data)}})
+	}
+	if m.Text != "" || len(m.Images) == 0 {
+		// A text-only message keeps its text block even when empty, as before images.
+		content = append(content, textBlock(m.Text))
+	}
+	return content
 }
 
 func assistantContent(m ai.Message) any {

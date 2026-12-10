@@ -253,7 +253,18 @@ func buildMessages(messages []ai.Message) []any {
 	for _, m := range messages {
 		switch m.Role {
 		case ai.RoleUser:
-			out = append(out, map[string]any{"role": "user", "content": m.Text})
+			if len(m.Images) == 0 {
+				out = append(out, map[string]any{"role": "user", "content": m.Text})
+				break
+			}
+			parts := make([]any, 0, len(m.Images)+1)
+			for _, img := range m.Images {
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": transport.DataURL(img)}})
+			}
+			if m.Text != "" {
+				parts = append(parts, map[string]any{"type": "text", "text": m.Text})
+			}
+			out = append(out, map[string]any{"role": "user", "content": parts})
 		case ai.RoleAssistant:
 			if data, ok := transport.UnwrapState(name, m.State); ok {
 				if text, calls, refusal, valid := parseMessage(data); valid && !refusal && transport.SameTurn(m, text, calls) {
