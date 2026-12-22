@@ -18,6 +18,8 @@ const (
 	defaultMaxTokens = 32000
 )
 
+var media = transport.Media{PDF: true, Results: true}
+
 type Client struct{ cfg ai.Config }
 
 var (
@@ -43,6 +45,9 @@ func (c *Client) Stream(ctx context.Context, r ai.Request, on func(ai.Event) err
 func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.Validate(c.cfg, r, name); err != nil {
+		return out, err
+	}
+	if err := media.Check(name, r.Messages); err != nil {
 		return out, err
 	}
 	if r.Temperature != nil {
@@ -307,7 +312,7 @@ func buildMessages(messages []ai.Message) (out []any, saved []string) {
 			var content []any
 			for ; i < len(messages) && messages[i].Role == ai.RoleTool; i++ {
 				tr := messages[i].ToolResult
-				blk := map[string]any{"type": "tool_result", "tool_use_id": tr.CallID, "content": tr.Content}
+				blk := map[string]any{"type": "tool_result", "tool_use_id": tr.CallID, "content": resultContent(*tr)}
 				if tr.IsError {
 					blk["is_error"] = true
 				}
@@ -325,14 +330,41 @@ func buildMessages(messages []ai.Message) (out []any, saved []string) {
 	return out, saved
 }
 
-// userContent encodes a user message: image blocks first, then a text block if there is text.
-func userContent(m ai.Message) []any {
-	content := make([]any, 0, len(m.Images)+1)
-	for _, img := range m.Images {
-		content = append(content, map[string]any{"type": "image", "source": map[string]any{
-			"type": "base64", "media_type": img.MIME, "data": base64.StdEncoding.EncodeToString(img.Data)}})
+// resultContent encodes a tool result: a string, or blocks if it has attachments.
+func resultContent(r ai.ToolResult) any {
+	if len(r.Images)+len(r.Files) == 0 {
+		return r.Content
 	}
-	if m.Text != "" || len(m.Images) == 0 {
+	var content []any
+	if r.Content != "" {
+		content = append(content, textBlock(r.Content))
+	}
+	return append(content, attachments(r.Files, r.Images)...)
+}
+
+// attachments encodes files (PDF only) and images.
+func attachments(files []ai.File, images []ai.Image) []any {
+	content := make([]any, 0, len(files)+len(images)+1)
+	source := func(mime string, data []byte) map[string]any {
+		return map[string]any{"type": "base64", "media_type": mime, "data": base64.StdEncoding.EncodeToString(data)}
+	}
+	for _, f := range files {
+		blk := map[string]any{"type": "document", "source": source(f.MIME, f.Data)}
+		if f.Name != "" {
+			blk["title"] = f.Name
+		}
+		content = append(content, blk)
+	}
+	for _, img := range images {
+		content = append(content, map[string]any{"type": "image", "source": source(img.MIME, img.Data)})
+	}
+	return content
+}
+
+// userContent encodes a user message: attachments first, then a text block if there is text.
+func userContent(m ai.Message) []any {
+	content := attachments(m.Files, m.Images)
+	if m.Text != "" || len(content) == 0 {
 		// A text-only message keeps its text block even when empty, as before images.
 		content = append(content, textBlock(m.Text))
 	}

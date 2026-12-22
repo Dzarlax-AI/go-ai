@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (v0.8.0)
+
+### Added
+
+- `ai.File` and `Message.Files`: PDF, audio and video on user messages, where the provider supports them.
+- `ToolResult.Images` and `ToolResult.Files`: images and PDF in tool results for OpenAI, Gemini 3 and later, and Claude.
+- `DecisionRequest.Files` for Gemini.
+
+### Changed
+
+- The cap on the serialized request rises from 8 MiB to 32 MiB.
+
 ## Unreleased (v0.7.0)
 
 ### Added

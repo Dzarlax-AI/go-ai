@@ -64,7 +64,7 @@ func TestImageValidationAndCap(t *testing.T) {
 		}
 	}
 	c := &capture{}
-	big := ai.Image{MIME: "image/jpeg", Data: make([]byte, 7<<20)}
+	big := ai.Image{MIME: "image/jpeg", Data: make([]byte, 25<<20)}
 	_, err := newClient(c, okBody).Generate(context.Background(), ai.Request{Model: "m", Messages: []ai.Message{{Role: ai.RoleUser, Text: "x", Images: []ai.Image{big}}}})
 	var e *ai.Error
 	if !errors.As(err, &e) || e.Kind != "request_too_large_or_invalid" || c.calls != 0 {

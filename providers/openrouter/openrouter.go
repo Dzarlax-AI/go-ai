@@ -3,6 +3,7 @@ package openrouter
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -12,6 +13,8 @@ import (
 )
 
 const name = "openrouter"
+
+var media = transport.Media{PDF: true, Audio: true, Video: true}
 
 type Client struct{ cfg ai.Config }
 
@@ -90,6 +93,9 @@ func (c *Client) Stream(ctx context.Context, r ai.Request, on func(ai.Event) err
 func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.ValidateRouted(c.cfg, r, name); err != nil {
+		return out, err
+	}
+	if err := media.Check(name, r.Messages); err != nil {
 		return out, err
 	}
 	schema, err := transport.Schema(r.Schema, transport.OpenAISchema)
@@ -324,11 +330,14 @@ func buildMessages(messages []ai.Message) []any {
 	for _, m := range messages {
 		switch m.Role {
 		case ai.RoleUser:
-			if len(m.Images) == 0 {
+			if len(m.Images)+len(m.Files) == 0 {
 				out = append(out, map[string]any{"role": "user", "content": m.Text})
 				break
 			}
-			parts := make([]any, 0, len(m.Images)+1)
+			parts := make([]any, 0, len(m.Images)+len(m.Files)+1)
+			for _, f := range m.Files {
+				parts = append(parts, filePart(f))
+			}
 			for _, img := range m.Images {
 				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": transport.DataURL(img)}})
 			}
@@ -360,6 +369,20 @@ func buildMessages(messages []ai.Message) []any {
 		}
 	}
 	return out
+}
+
+func filePart(f ai.File) map[string]any {
+	switch {
+	case transport.IsAudio(f):
+		format := "wav"
+		if f.MIME == "audio/mpeg" {
+			format = "mp3"
+		}
+		return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": base64.StdEncoding.EncodeToString(f.Data), "format": format}}
+	case transport.IsVideo(f):
+		return map[string]any{"type": "video_url", "video_url": map[string]any{"url": transport.FileURL(f)}}
+	}
+	return map[string]any{"type": "file", "file": map[string]any{"filename": transport.FileName(f), "file_data": transport.FileURL(f)}}
 }
 
 // signedDetails drops unsigned readable reasoning text, which providers do not need back, and keeps encrypted,

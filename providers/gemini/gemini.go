@@ -47,6 +47,11 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	if err := transport.Validate(c.cfg, r, name); err != nil {
 		return out, err
 	}
+	// Function responses with media need Gemini 3 or later.
+	media := transport.Media{PDF: true, Audio: true, Video: true, NoResultGIF: true, Results: !strings.HasPrefix(r.Model, "gemini-1") && !strings.HasPrefix(r.Model, "gemini-2")}
+	if err := media.Check(name, r.Messages); err != nil {
+		return out, err
+	}
 	schema, err := transport.Schema(r.Schema, transport.GeminiSchema)
 	if err != nil {
 		return out, ai.NewError(name, "invalid_schema", nil)
@@ -341,11 +346,7 @@ func buildContents(messages []ai.Message) []any {
 		}
 		switch m.Role {
 		case ai.RoleUser:
-			parts := make([]any, 0, len(m.Images)+1)
-			for _, img := range m.Images {
-				parts = append(parts, map[string]any{"inlineData": map[string]string{
-					"mimeType": img.MIME, "data": base64.StdEncoding.EncodeToString(img.Data)}})
-			}
+			parts := attachments(m.Files, m.Images)
 			if m.Text != "" {
 				parts = append(parts, map[string]string{"text": m.Text})
 			}
@@ -383,11 +384,33 @@ func buildContents(messages []ai.Message) []any {
 			if id := providerID(res.CallID); id != "" {
 				fr["id"] = id
 			}
+			if len(res.Images)+len(res.Files) > 0 {
+				fr["parts"] = attachments(res.Files, res.Images)
+			}
 			responses = append(responses, orderedResponse{pos: pos, part: map[string]any{"functionResponse": fr}})
 		}
 	}
 	flush()
 	return contents
+}
+
+// attachments encodes files and images as inline parts.
+func attachments(files []ai.File, images []ai.Image) []any {
+	parts := make([]any, 0, len(files)+len(images)+1)
+	add := func(mime, name string, data []byte) {
+		blob := map[string]string{"mimeType": mime, "data": base64.StdEncoding.EncodeToString(data)}
+		if name != "" {
+			blob["displayName"] = name
+		}
+		parts = append(parts, map[string]any{"inlineData": blob})
+	}
+	for _, f := range files {
+		add(f.MIME, f.Name, f.Data)
+	}
+	for _, img := range images {
+		add(img.MIME, "", img.Data)
+	}
+	return parts
 }
 
 type callPos struct{ message, index int }

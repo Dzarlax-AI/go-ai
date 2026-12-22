@@ -46,6 +46,9 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if err := transport.ValidateDecision(c.cfg, r, name, false, 0); err != nil {
 		return out, err
 	}
+	if len(r.Files) > 0 {
+		return out, transport.Unsupported(name)
+	}
 	var state any
 	switch {
 	case r.Input != "":

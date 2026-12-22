@@ -34,7 +34,7 @@ Priorities were set on 2026-12-05.
 | **P2** | | |
 | 14 | Embeddings | planned, v0.9 |
 | 15 | Prompt caching and cache accounting | v0.3, cache writes in v0.5 |
-| 16 | Image input | v0.4 |
+| 16 | Image input | v0.4; files and media in v0.8 |
 | 17 | Typed provider-specific options | unscheduled |
 | 18 | Model capability catalog | planned, v0.9 |
 
