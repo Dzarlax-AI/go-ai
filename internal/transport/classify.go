@@ -12,7 +12,7 @@ const maxErrorBody = 64 << 10
 
 // classify maps a provider error to one of the fixed ai.Code values. The body is only matched against known
 // identifiers and phrases; nothing from it is returned, so upstream text cannot leak.
-func classify(status int, body []byte) string {
+func classify(provider string, status int, body []byte) string {
 	ids, message := errorFields(body)
 	has := func(names ...string) bool {
 		for _, n := range names {
@@ -44,7 +44,8 @@ func classify(status int, body []byte) string {
 		"organization_usage_limit_exceeded") || says("credit balance is too low"):
 		return ai.CodeQuota
 	case has("content_policy_violation", "misalignment_policy_violation",
-		"safety", "prohibited_content", "blocklist", "image_safety", "content_blocked") || says("content exists risk"):
+		"safety", "prohibited_content", "blocklist", "image_safety", "content_blocked") ||
+		provider == "deepseek" && says("content exists risk"):
 		return ai.CodeContentPolicy
 	case status == 401 || has("authentication_error", "invalid_api_key", "api_key_invalid"):
 		return ai.CodeAuth

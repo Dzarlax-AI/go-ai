@@ -208,7 +208,8 @@ type Usage struct {
 }
 
 // Response is the result of one generation. A complete response has Text, ToolCalls, or both. IncompleteReason is set
-// only when Status is Incomplete. Message is the assistant turn to append to the conversation; it is empty for refusals.
+// only when Status is Incomplete. Message is the assistant turn to append to the conversation; it is empty for refusals
+// and for incomplete responses without text, unless the reason is IncompletePaused.
 type Response struct {
 	Text, Provider, Model, FinishReason, RequestID string
 	Status                                         Status

@@ -20,7 +20,7 @@ Each call performs at most one HTTP attempt and does not follow redirects or ret
 
 A request has a model and exactly one of `Prompt` (one user message) or `Messages` (a conversation). `Instructions` carries system guidance through each provider's dedicated field. Optional fields are `Temperature`, `MaxOutputTokens`, `Schema`, `Tools`, `ProviderTools`, `ToolChoice` and `Reasoning`.
 
-A response is complete, a refusal, or incomplete; refusal text is not exposed. `FinishReason` is the provider's raw value. `IncompleteReason` is `max_output_tokens`, `content_filter`, `paused` (see [Provider tools](#provider-tools)) or `other`, and is set only for incomplete responses. A complete response has text, tool calls, or both. `Response.Message` is the assistant turn to append to the conversation; it is empty for refusals.
+A response is complete, a refusal, or incomplete; refusal text is not exposed. `FinishReason` is the provider's raw value. `IncompleteReason` is `max_output_tokens`, `content_filter`, `paused` (see [Provider tools](#provider-tools)) or `other`, and is set only for incomplete responses. A complete response has text, tool calls, or both. `Response.Message` is the assistant turn to append to the conversation; it is empty for refusals and for incomplete responses without text, unless the reason is `paused`.
 
 Message roles are `user`, `assistant` and `tool`. A tool message carries a `ToolResult` with the `CallID` of an earlier tool call and an `IsError` flag. Claude receives the flag natively; Gemini receives `{"error": ...}` instead of `{"output": ...}`; OpenAI, xAI, DeepSeek and OpenRouter, which have no flag, receive the content as `{"error": "..."}` JSON text.
 
@@ -174,7 +174,7 @@ Unsupported request features return an error with Kind `unsupported` before any 
 - **xAI** follows its documentation and has not been verified against a live request. The default endpoint is `https://api.grok.com/v1`. Its output limit excludes reasoning tokens. If it reports reasoning outside output tokens, the library adds it, so reasoning stays a subset of output; if the reported total does not show which it is, output is unknown.
 - **DeepSeek** follows its documentation and has not been verified against a live request.
   - Thinking is on by default. It fixes the temperature, so `Temperature` needs `Reasoning{Effort: ai.EffortNone}` and is `unsupported` otherwise. `ToolChoice` `required` or a named tool needs the same; the provider rejects them while thinking.
-  - What the API would ignore, replace or change silently is `unsupported`: other efforts, `Temperature` and `required` with web tools, and images or `web_fetch` on `deepseek-v4-pro`.
+  - What the API would ignore, replace or change silently is `unsupported`: other efforts, `Temperature` and `required` with web tools on `deepseek-flash`, and images or `web_fetch` on `deepseek-v4-pro`.
   - In a conversation with `Tools`, DeepSeek wants the reasoning of all earlier turns back and may reject history without it. Keep `State`; turns written by another provider or edited have none.
   - `web_fetch` reads links in the latest user message. With `web_search` and thinking on, it does nothing: the search opens pages that it found itself, not the links of the message.
   - DeepSeek accepts no `Schema` together with web tools, and perhaps none with the content review.

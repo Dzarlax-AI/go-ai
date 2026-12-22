@@ -9,7 +9,7 @@
 
 ### Changed
 
-- The message `Content Exists Risk` is classified as `content_policy`.
+- DeepSeek's message `Content Exists Risk` is classified as `content_policy`.
 
 ## Unreleased (v0.9.0)
 

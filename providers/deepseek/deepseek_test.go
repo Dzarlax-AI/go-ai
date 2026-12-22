@@ -118,6 +118,7 @@ func TestIgnoredByDeepSeek(t *testing.T) {
 		"required with safety":         {opts: safe, r: ai.Request{Prompt: "x", Tools: tools, ToolChoice: ai.ToolChoice{Mode: ai.ToolRequired}}},
 		"named tool with safety":       {opts: safe, r: ai.Request{Prompt: "x", Tools: tools, ToolChoice: ai.ToolChoice{Mode: ai.ToolForce, Name: "t"}}},
 		"required":                     {r: ai.Request{Prompt: "x", Reasoning: none, Tools: tools, ToolChoice: ai.ToolChoice{Mode: ai.ToolRequired}}, sent: true},
+		"required with search, pro":    {r: ai.Request{Model: pro, Prompt: "x", Reasoning: none, Tools: tools, ProviderTools: search, ToolChoice: ai.ToolChoice{Mode: ai.ToolRequired}}, sent: true},
 		"image, pro":                   {r: ai.Request{Model: pro, Messages: user}},
 		"image in a tool result, pro":  {r: ai.Request{Model: pro, Messages: result, Tools: tools}},
 		"image":                        {r: ai.Request{Messages: user}, sent: true},
@@ -189,6 +190,17 @@ func TestReplayAfterLimit(t *testing.T) {
 }
 
 func TestReview(t *testing.T) {
+	// What is left of a filtered answer is not replayed, and a turn cut off before any text leaves nothing to append.
+	const thought = `{"type":"reasoning","content":[{"type":"reasoning_text","text":"hidden thought"}]}`
+	for reply, text := range map[string]string{
+		`{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[` + thought + `,{"type":"message","content":[{"type":"output_text","text":"Hal"}]}]}`: "Hal",
+		`{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[` + thought + `]}`:                                                                 "",
+	} {
+		out, err := ask(&fake{resp: reply}, Options{}, ai.Request{Prompt: "x"})
+		if err != nil || out.Status != ai.Incomplete || out.Message.Text != text || out.Message.State != nil || (out.Message.Role != "") != (text != "") {
+			t.Fatal(err, out)
+		}
+	}
 	f := &fake{status: 400, resp: `{"error":{"message":"Content Exists Risk","type":"invalid_request_error","code":"invalid_request_error"}}`}
 	if _, err := ask(f, Options{SafetyCheck: true}, ai.Request{Prompt: "x"}); failure(t, err).Code != ai.CodeContentPolicy {
 		t.Fatal(err)

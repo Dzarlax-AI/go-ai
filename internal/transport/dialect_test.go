@@ -106,7 +106,7 @@ func TestClassify(t *testing.T) {
 		{500, `{"error":{"code":"brand_new_code"}}`, "server"},
 		{302, ``, ""},
 	} {
-		if got := classify(c.status, []byte(c.body)); got != c.want {
+		if got := classify("any", c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%d %s: got %q, want %q", c.status, c.body, got, c.want)
 		}
 	}
@@ -122,5 +122,13 @@ func TestIntegralIsExact(t *testing.T) {
 		if got, ok := integral(json.Number(in)); ok {
 			t.Errorf("%s: accepted as %d", in, got)
 		}
+	}
+}
+
+// The phrase is DeepSeek's: elsewhere it must not turn an ordinary error into a refusal.
+func TestClassifyContentReview(t *testing.T) {
+	body := []byte(`{"error":{"message":"Content Exists Risk"}}`)
+	if classify("deepseek", 400, body) != "content_policy" || classify("gemini", 400, body) != "invalid_request" {
+		t.Fatal("wrong code")
 	}
 }

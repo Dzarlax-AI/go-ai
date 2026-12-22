@@ -220,7 +220,8 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 		}
 		if text != "" {
 			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text}
-			if api.PlainThinking {
+			// A filtered answer must not be replayed.
+			if api.PlainThinking && out.IncompleteReason == ai.IncompleteMaxOutputTokens {
 				out.Message.State = transport.WrapState(name, withoutCalls(v.Output))
 			}
 		}

@@ -35,7 +35,7 @@ DeepSeek offers Chat Completions, a Claude-compatible Messages API and a Respons
 ## Behavior worth knowing
 
 - Reasoning comes back as readable text. It stays in `Message.State`, never in `Text`, and is sent back, because the API requires it in conversations with tools. `State` with readable reasoning is larger and more sensitive than encrypted state.
-- Parameters that the API accepts but ignores are `unsupported`: `Temperature` while thinking, with web tools or with the content review; `required` with web tools; images on `deepseek-v4-pro`.
+- Parameters that the API accepts but ignores are `unsupported`: `Temperature` while thinking, with the web tools of `deepseek-flash` or with the content review; `required` with those web tools; images on `deepseek-v4-pro`.
 - Waiting requests receive empty lines or comments, which the parsers skip.
 
 ## Open questions for live checks
