@@ -36,6 +36,7 @@
 ### Fixed
 
 - A Responses API failure that names a request, authentication or rate-limit error type gets the matching HTTP status instead of counting as a retryable server failure.
+- An error body that arrives with HTTP status 200 is an `http` error for Claude, Gemini, OpenAI and xAI too, instead of an incomplete or invalid response.
 
 ## Unreleased (v0.5.0)
 

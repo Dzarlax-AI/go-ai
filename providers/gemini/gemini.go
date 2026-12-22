@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -19,6 +20,8 @@ const name = "gemini"
 
 // localPrefix marks call IDs generated here because Gemini returned none; they are never sent back to Gemini.
 const localPrefix = "local_"
+
+var localIDs = regexp.MustCompile(`^local_[0-9a-f]+_[0-9]+$`)
 
 type Client struct{ cfg ai.Config }
 
@@ -141,7 +144,8 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		return out, err
 	}
 	var v struct {
-		Model          string `json:"modelVersion"`
+		Error          *apiError `json:"error"`
+		Model          string    `json:"modelVersion"`
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
@@ -161,6 +165,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if v.Error != nil {
+		return out, v.Error.convert(out.RequestID, b)
 	}
 	if v.Model != "" {
 		out.Model = v.Model
@@ -319,7 +326,7 @@ func parseParts(parts []map[string]json.RawMessage, batch string) (text string, 
 }
 
 func providerID(id string) string {
-	if strings.HasPrefix(id, localPrefix) {
+	if localIDs.MatchString(id) {
 		return ""
 	}
 	return id

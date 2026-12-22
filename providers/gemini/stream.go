@@ -24,11 +24,22 @@ type assembler struct {
 	block  bool
 }
 
+// apiError is an error that arrives with HTTP status 200.
+type apiError struct {
+	Code int `json:"code"`
+}
+
+func (e *apiError) convert(id string, data []byte) error {
+	status := e.Code
+	if status < 400 || status > 599 {
+		status = 500
+	}
+	return transport.StatusError(name, status, id, data)
+}
+
 func (a *assembler) Event(data []byte) (bool, error) {
 	var chunk struct {
-		Error *struct {
-			Code int `json:"code"`
-		} `json:"error"`
+		Error          *apiError `json:"error"`
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
@@ -44,11 +55,7 @@ func (a *assembler) Event(data []byte) (bool, error) {
 		return false, ai.NewError(name, "invalid_response", nil)
 	}
 	if chunk.Error != nil {
-		status := chunk.Error.Code
-		if status < 400 || status > 599 {
-			status = 500
-		}
-		return false, transport.StatusError(name, status, "", data)
+		return false, chunk.Error.convert("", data)
 	}
 	if a.top == nil {
 		a.top = map[string]json.RawMessage{}
@@ -124,7 +131,10 @@ func (a *assembler) add(p part) error {
 	}
 	for _, c := range calls {
 		// The same ID that parseParts derives for the whole turn.
-		if strings.HasPrefix(c.ID, localPrefix) {
+		var fc struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(p["functionCall"], &fc) == nil && fc.ID == "" {
 			c.ID = localID(a.batch, a.calls)
 		}
 		a.calls++

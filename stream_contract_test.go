@@ -108,6 +108,21 @@ func answers() []answer {
 			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\"<&\"}"}}`,
 			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
 			`{"type":"message_stop"}`}},
+		{"anthropic", "open tool block without input", `{"id":"msg_1","role":"assistant","model":"m-1","content":[{"type":"tool_use","id":"c1","name":"look","input":{"q":1}},{"type":"tool_use","id":"c2","name":"stop","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":2}}`, []string{
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","model":"m-1","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c1","name":"look","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":1}"}}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"c2","name":"stop","input":{}}}`,
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`}},
+		{"openrouter", "reasoning without index", `{"id":"gen-1","model":"m-1","choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"look","arguments":"{}"}}],
+		  "reasoning_details":[{"type":"reasoning.text","text":"ab","signature":"s1"},{"type":"reasoning.text","text":"c","signature":"s2"},{"type":"reasoning.text","id":"r3","text":"d"},{"type":"reasoning.text","id":"r4","text":"ef"}]}}]}`, []string{
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"a"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"b"},{"type":"reasoning.text","signature":"s1"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"c","signature":"s2"},{"type":"reasoning.text","id":"r3","text":"d"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","id":"r4","text":"e"},{"type":"reasoning.text","text":"f"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"look","arguments":"{}"}}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{},"finish_reason":"tool_calls"}]}`, `[DONE]`}},
 		{"gemini", "complete", `{"modelVersion":"m-1","responseId":"r","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
 		  {"text":"secret thought","thought":true},
 		  {"text":"Héllo <b>"},
@@ -205,7 +220,7 @@ func TestStreamEqualsGenerate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, eol := range []string{"\n", "\r\n"} {
+			for _, eol := range []string{"\n", "\r\n", "\r"} {
 				var text string
 				var calls []ai.ToolCall
 				got, err := streamer(a.provider, func(r *http.Request) io.Reader {
@@ -354,6 +369,11 @@ func TestStreamRequestErrors(t *testing.T) {
 		{"anthropic", "", `data: {"type":"error","error":{"type":"new_error"}}`, 500},
 		{"openrouter", "", `data: {"id":"gen-1","choices":[{"delta":{},"finish_reason":"error","error":{"code":400}}]}`, 400},
 		{"openrouter", "application/json; charset=utf-8", `{"id":"gen-1","error":{"code":400}}`, 400},
+		{"openai", "", `data: {"type":"error","code":"invalid_api_key"}`, 401},
+		{"openai", "", `data: {"type":"error","code":"new_code"}`, 500},
+		{"openai", "application/json", `{"error":{"type":"invalid_request_error","code":null}}`, 400},
+		{"anthropic", "application/json", `{"type":"error","error":{"type":"authentication_error"}}`, 401},
+		{"gemini", "application/json", `{"error":{"code":400,"status":"INVALID_ARGUMENT"}}`, 400},
 	} {
 		cfg := ai.Config{APIKey: "k", HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{c.contentType}}, Body: io.NopCloser(strings.NewReader(c.body + "\n\n"))}, nil
@@ -362,6 +382,8 @@ func TestStreamRequestErrors(t *testing.T) {
 		switch c.provider {
 		case "anthropic":
 			p = anthropic.New(cfg)
+		case "gemini":
+			p = gemini.New(cfg)
 		case "openrouter":
 			p = openrouter.New(cfg)
 		}
@@ -432,7 +454,7 @@ func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 func TestGeminiStreamLocalIDs(t *testing.T) {
 	events := []string{
 		`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"look","args":{}},"thoughtSignature":"s"}]}}]}`,
-		`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"stop"}}]}}]}`,
+		`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"stop"}},{"functionCall":{"id":"local_x","name":"stop"}}]}}]}`,
 	}
 	var ids []string
 	resp, err := streamer("gemini", func(*http.Request) io.Reader { return strings.NewReader(sse(events, "\n")) }).Stream(context.Background(), streamRequest, func(e ai.Event) error {
@@ -442,18 +464,18 @@ func TestGeminiStreamLocalIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 2 || len(resp.ToolCalls) != 2 || ids[0] != resp.ToolCalls[0].ID || ids[1] != resp.ToolCalls[1].ID || ids[0] == ids[1] {
+	if len(ids) != 3 || len(resp.ToolCalls) != 3 || ids[2] != "local_x" || resp.ToolCalls[2].ID != "local_x" || ids[0] != resp.ToolCalls[0].ID || ids[1] != resp.ToolCalls[1].ID || ids[0] == ids[1] {
 		t.Fatalf("events %v, response %+v", ids, resp.ToolCalls)
 	}
 	var sent string
 	next := ai.Request{Model: "m", Tools: streamRequest.Tools, Messages: []ai.Message{{Role: ai.RoleUser, Text: "hi"}, resp.Message,
-		{Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: ids[0], Content: "a"}}, {Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: ids[1], Content: "b"}}}}
+		{Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: ids[0], Content: "a"}}, {Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: ids[1], Content: "b"}}, {Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: ids[2], Content: "c"}}}}
 	_, _ = streamer("gemini", func(r *http.Request) io.Reader {
 		b, _ := io.ReadAll(r.Body)
 		sent = string(b)
 		return strings.NewReader("{}")
 	}).Generate(context.Background(), next)
-	if !strings.Contains(sent, `"thoughtSignature":"s"`) || strings.Contains(sent, "local_") {
+	if !strings.Contains(sent, `"thoughtSignature":"s"`) || strings.Count(sent, "local_") != 2 {
 		t.Fatalf("replay: %s", sent)
 	}
 }

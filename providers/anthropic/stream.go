@@ -143,23 +143,31 @@ func (a *assembler) Event(data []byte) (bool, error) {
 		a.mergeUsage(e.Usage)
 	case "message_stop":
 		a.stopped = a.message != nil
-		// Claude can leave a tool block open. The stop reason decides whether its call is finished.
+		// Newer models can leave a tool block open. The stop reason decides whether its call is finished.
 		if a.stopped && a.message.str("stop_reason") == "tool_use" {
 			for _, b := range a.blocks {
 				if !b.closed && b.fields.str("type") == "tool_use" {
-					return true, a.reportCall(b)
+					b.closed = true
+					if err := a.reportCall(b); err != nil {
+						return true, err
+					}
 				}
 			}
 		}
 		return true, nil
 	case "error":
-		status := transport.TypeStatus(e.Error.Type)
-		if status == 0 {
-			status = 500
-		}
-		return false, transport.StatusError(name, status, "", data)
+		return false, bodyError(e.Error.Type, "", data)
 	}
 	return false, nil
+}
+
+// bodyError converts an error that arrives with HTTP status 200.
+func bodyError(kind, id string, data []byte) error {
+	status := transport.TypeStatus(kind)
+	if status == 0 {
+		status = 500
+	}
+	return transport.StatusError(name, status, id, data)
 }
 
 // reportCall reports a tool call unless its input is malformed.
