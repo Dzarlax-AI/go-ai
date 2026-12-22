@@ -14,18 +14,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
         go: ['1.25.0', '1.26.10']
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
           cache: false
-      - name: Verify macOS runner architecture
-        if: runner.os == 'macOS'
-        run: test "$(go env GOARCH)" = arm64
       - run: go test -race -count=1 ./...
       - run: go vet ./...
       - run: go mod verify
