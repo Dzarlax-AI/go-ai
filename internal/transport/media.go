@@ -47,6 +47,17 @@ func validFiles(files []ai.File) bool {
 	return len(files) <= MaxFiles
 }
 
+// fits reports whether attachments can fit the request cap, before they are encoded.
+func fits(images []ai.Image, files []ai.File, size *int) bool {
+	for _, img := range images {
+		*size += base64.StdEncoding.EncodedLen(len(img.Data))
+	}
+	for _, f := range files {
+		*size += base64.StdEncoding.EncodedLen(len(f.Data))
+	}
+	return *size <= MaxRequest
+}
+
 // Media lists the attachments a provider accepts besides images on user messages.
 type Media struct {
 	PDF, Audio, Video bool

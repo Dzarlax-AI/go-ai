@@ -77,7 +77,7 @@ func TestMedia(t *testing.T) {
 		}},
 		{"error result without text", result("", true, nil, png), map[string]string{
 			"openai":    `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"{\"error\":\"\"}"},{"type":"input_image","image_url":"data:image/png;base64,aW1n"}]}`,
-			"anthropic": `{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1n"}}]}]}`,
+			"anthropic": `{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"{\"error\":\"\"}"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1n"}}]}]}`,
 			"gemini":    `{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"look","response":{"error":""},"parts":[{"inlineData":{"mimeType":"image/png","data":"aW1n"}}]}}]}`,
 		}},
 		{"result with only an image", result("", false, nil, gif), map[string]string{
@@ -178,5 +178,58 @@ func TestDecideFiles(t *testing.T) {
 		if !sameJSONText(t, string(body.Input), `[{"type":"document","mime_type":"application/pdf","data":"aW1n"},{"type":"audio","mime_type":"audio/wav","data":"aW1n"},{"type":"video","mime_type":"video/mp4","data":"aW1n"},{"type":"text","text":"t"}]`) {
 			t.Errorf("%s", body.Input)
 		}
+	}
+}
+
+// TestMediaEdges covers the parts of attachments that a wrong encoding would not reveal elsewhere.
+func TestMediaEdges(t *testing.T) {
+	ctx := context.Background()
+	pdf := ai.File{MIME: "application/pdf", Data: []byte("img")}
+	png := ai.Image{MIME: "image/png", Data: []byte("img")}
+	mixed := ai.Request{Model: "m", StableInstructions: "s", Messages: []ai.Message{{Role: ai.RoleUser, Files: []ai.File{pdf}, Images: []ai.Image{png}},
+		{Role: ai.RoleAssistant, Text: "ok"}, {Role: ai.RoleUser, Files: []ai.File{pdf}}}}
+	for name, want := range map[string]string{
+		"anthropic": `[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"aW1n"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1n"}}]},
+		 {"role":"assistant","content":[{"type":"text","text":"ok"}]},{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"aW1n"},"cache_control":{"type":"ephemeral"}}]}]`,
+		"openai": `[{"role":"user","content":[{"type":"input_file","filename":"document.pdf","file_data":"data:application/pdf;base64,aW1n"},{"type":"input_image","image_url":"data:image/png;base64,aW1n"}]},
+		 {"role":"assistant","content":"ok"},{"role":"user","content":[{"type":"input_file","filename":"document.pdf","file_data":"data:application/pdf;base64,aW1n"}]}]`,
+	} {
+		x := &exchange{reply: "{}"}
+		_, _ = generator(name, x.config("")).Stream(ctx, mixed, nil)
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(x.body), &body); err != nil {
+			t.Fatal(err)
+		}
+		got := string(body["messages"]) + string(body["input"])
+		if !sameJSONText(t, got, want) {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
+		}
+	}
+	// Claude reasoning stays bound to the attachments before it.
+	x := &exchange{reply: `{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"","signature":"sig"},{"type":"text","text":"ok"}]}`}
+	c := anthropic.New(x.config(""))
+	first := ai.Message{Role: ai.RoleUser, Files: []ai.File{pdf}}
+	resp, err := c.Generate(ctx, ai.Request{Model: "m", Messages: []ai.Message{first}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{"img", "other"} {
+		first.Files = []ai.File{{MIME: "application/pdf", Data: []byte(data)}}
+		_, err := c.Generate(ctx, ai.Request{Model: "m", Messages: []ai.Message{first, resp.Message, {Role: ai.RoleUser, Text: "go on"}}})
+		if err != nil || strings.Contains(x.body, `"sig"`) != (data == "img") {
+			t.Errorf("%s: %v %s", data, err, x.body)
+		}
+	}
+	bad := ai.File{MIME: "application/pdf", Name: strings.Repeat("x", 256), Data: []byte("x")}
+	_, err = c.Generate(ctx, ai.Request{Model: "m", Messages: []ai.Message{{Role: ai.RoleUser, Files: []ai.File{bad}}}})
+	if kindOf(t, err).Kind != "invalid_request" {
+		t.Error(err)
+	}
+	g := gemini.New((&exchange{reply: `{"answers":{"urgent":{"type":"noul","noul":0.5}}}`}).config(""))
+	if _, err := g.Decide(ctx, ai.DecisionRequest{Model: "m", Questions: questions[:1], Files: []ai.File{bad}}); kindOf(t, err).Kind != "invalid_request" {
+		t.Error(err)
+	}
+	if _, err := g.Decide(ctx, ai.DecisionRequest{Model: "m", Questions: questions[:1], Files: []ai.File{pdf}}); err != nil {
+		t.Errorf("a file alone is enough: %v", err)
 	}
 }

@@ -33,6 +33,9 @@ func ValidateDecision(cfg ai.Config, r ai.DecisionRequest, provider string, rout
 	if len(r.Data) > 0 && !validData(r.Data) || !validImages(r.Images) || !validFiles(r.Files) {
 		return bad
 	}
+	if size := 0; !fits(r.Images, r.Files, &size) {
+		return ai.NewError(provider, "request_too_large_or_invalid", nil)
+	}
 	if len(r.Questions) == 0 || maxQuestions > 0 && len(r.Questions) > maxQuestions {
 		return bad
 	}

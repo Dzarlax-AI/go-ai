@@ -108,7 +108,8 @@ type Image struct {
 }
 
 // File is a document, recording or video attached to a message. MIME is application/pdf, audio/mpeg, audio/wav, video/mp4
-// or video/webm, and Data holds the raw file (not base64). Name is optional. A request carries at most 8 files. No
+// or video/webm, and Data holds the raw file (not base64). Name is optional, at most 255
+// bytes without control characters, and sent only where the provider has a field for it. A request carries at most 8 files. No
 // provider accepts every type; one that a provider does not accept returns an "unsupported" error.
 type File struct {
 	Name, MIME string

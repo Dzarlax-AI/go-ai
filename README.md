@@ -101,8 +101,9 @@ resp, err := provider.Generate(ctx, ai.Request{
 | `audio/mpeg`, `audio/wav` | yes | yes | no | no | yes |
 | `video/mp4`, `video/webm` | no | yes | no | no | yes |
 | images and PDF in tool results | yes | Gemini 3 and later, no GIF | yes | no | no |
+| audio and video in tool results | no | no | no | no | no |
 
-"No" means that the provider's documentation does not describe it; the library returns `unsupported` before any request. The model must accept the input too: whether it does is not checked locally. OpenRouter converts PDFs for models that cannot read them, possibly with a paid OCR engine. These encodings follow the documentation and have not been verified against live requests.
+"No" means that the provider's documentation does not describe an inline form; the library returns `unsupported` before any request. OpenAI and Gemini do document some media in tool results, which the library does not support yet. The model must accept the input too: whether it does is not checked locally. OpenRouter converts PDFs for models that cannot read them, possibly with a paid OCR engine. These encodings follow the documentation and have not been verified against live requests.
 
 ## Reasoning
 

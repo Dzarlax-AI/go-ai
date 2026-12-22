@@ -313,7 +313,7 @@ func buildMessages(messages []ai.Message) (out []any, saved []string) {
 			for ; i < len(messages) && messages[i].Role == ai.RoleTool; i++ {
 				tr := messages[i].ToolResult
 				blk := map[string]any{"type": "tool_result", "tool_use_id": tr.CallID, "content": resultContent(*tr)}
-				if tr.IsError {
+				if tr.IsError && len(tr.Images)+len(tr.Files) == 0 {
 					blk["is_error"] = true
 				}
 				content = append(content, blk)
@@ -330,14 +330,15 @@ func buildMessages(messages []ai.Message) (out []any, saved []string) {
 	return out, saved
 }
 
-// resultContent encodes a tool result: a string, or blocks if it has attachments.
+// resultContent encodes a tool result: a string, or blocks if it has attachments. The API has rejected images in
+// results marked as errors, so there the text reports the error instead.
 func resultContent(r ai.ToolResult) any {
 	if len(r.Images)+len(r.Files) == 0 {
 		return r.Content
 	}
 	var content []any
-	if r.Content != "" {
-		content = append(content, textBlock(r.Content))
+	if text := transport.ResultText(r); text != "" {
+		content = append(content, textBlock(text))
 	}
 	return append(content, attachments(r.Files, r.Images)...)
 }

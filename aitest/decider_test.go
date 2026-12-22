@@ -32,3 +32,13 @@ func TestDecider(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestDeciderCopiesFiles(t *testing.T) {
+	data := []byte("abc")
+	d := NewDecider(DecideFail(context.Canceled))
+	_, _ = d.Decide(context.Background(), ai.DecisionRequest{Files: []ai.File{{Data: data}}})
+	data[0] = 'x'
+	if got := string(d.Requests()[0].Files[0].Data); got != "abc" {
+		t.Errorf("shared data: %q", got)
+	}
+}

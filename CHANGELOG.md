@@ -11,6 +11,7 @@
 ### Changed
 
 - The cap on the serialized request rises from 8 MiB to 32 MiB.
+- `ai.ToolResult` has slice fields, so values can no longer be compared with `==`.
 
 ## Unreleased (v0.7.0)
 
