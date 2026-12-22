@@ -26,7 +26,7 @@ func TestSameTurnArguments(t *testing.T) {
 
 func TestLargeNumbers(t *testing.T) {
 	for _, strict := range []bool{false, true} {
-		s, err := ToolSchema(json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer","enum":[9007199254740993]}}}`), strict)
+		s, err := ToolSchema(json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer","enum":[9007199254740993]}}}`), OpenAISchema, strict)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestLargeNumbers(t *testing.T) {
 func TestTrailingDataRejected(t *testing.T) {
 	for _, raw := range []string{`{"type":"object"}]`, `{"type":"object"}}`, `{"type":"object"} {}`, `{"type":"object"} x`} {
 		for _, strict := range []bool{false, true} {
-			if _, err := ToolSchema(json.RawMessage(raw), strict); err == nil {
+			if _, err := ToolSchema(json.RawMessage(raw), OpenAISchema, strict); err == nil {
 				t.Fatalf("strict=%v accepted %s", strict, raw)
 			}
 		}
@@ -54,7 +54,7 @@ func TestTrailingDataRejected(t *testing.T) {
 			t.Fatalf("sameJSON accepted %s", raw)
 		}
 	}
-	if _, err := ToolSchema(json.RawMessage(" {\"type\":\"object\"} \n"), false); err != nil {
+	if _, err := ToolSchema(json.RawMessage(" {\"type\":\"object\"} \n"), OpenAISchema, false); err != nil {
 		t.Fatalf("whitespace rejected: %v", err)
 	}
 }

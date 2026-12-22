@@ -1,0 +1,334 @@
+// Package responses implements the Responses API shape shared by OpenAI and xAI: text, structured output,
+// conversations and function calling.
+package responses
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	ai "github.com/Dzarlax-AI/go-ai"
+	"github.com/Dzarlax-AI/go-ai/internal/transport"
+)
+
+// API describes one provider's variant of the Responses API.
+type API struct {
+	// Name is the provider name used in results, errors and saved state.
+	Name string
+	// BaseURL is the default API collection.
+	BaseURL string
+	// Schema is the JSON Schema subset the provider enforces.
+	Schema transport.Dialect
+	// StrictFlag sends the "strict" field on tools and response formats. Without it the provider always enforces schemas.
+	StrictFlag bool
+	// Include is the "include" field, if any.
+	Include []string
+	// Efforts are the reasoning efforts the API knows. Which of them a model accepts is left to the provider.
+	Efforts map[ai.Effort]bool
+	// NoGIF rejects GIF images, which the provider does not support.
+	NoGIF bool
+	// SeparateReasoning handles usage that reports reasoning tokens outside output tokens; see usage.parse.
+	SeparateReasoning bool
+}
+
+// Generate performs one request.
+func (api API) Generate(ctx context.Context, cfg ai.Config, r ai.Request) (ai.Response, error) {
+	name := api.Name
+	out := ai.Response{Provider: name, Model: r.Model}
+	if err := transport.ValidateTuned(cfg, r, name); err != nil {
+		return out, err
+	}
+	schema, err := transport.Schema(r.Schema, api.Schema)
+	if err != nil {
+		return out, ai.NewError(name, "invalid_schema", nil)
+	}
+	body := map[string]any{"model": r.Model, "store": false}
+	if len(r.Messages) == 0 {
+		body["input"] = r.Prompt
+	} else {
+		input, err := api.buildInput(r.Messages)
+		if err != nil {
+			return out, err
+		}
+		body["input"] = input
+	}
+	if sys := r.SystemText(); sys != "" {
+		body["instructions"] = sys
+	}
+	if r.Temperature != nil {
+		body["temperature"] = *r.Temperature
+	}
+	if r.MaxOutputTokens != nil {
+		body["max_output_tokens"] = *r.MaxOutputTokens
+	}
+	if schema != nil {
+		format := map[string]any{"type": "json_schema", "name": "response", "schema": schema}
+		if api.StrictFlag {
+			format["strict"] = true
+		}
+		body["text"] = map[string]any{"format": format}
+	}
+	if len(r.Tools) > 0 {
+		tools := make([]any, 0, len(r.Tools))
+		for _, t := range r.Tools {
+			params, err := transport.ToolSchema(t.Parameters, api.Schema, t.Strict)
+			if err != nil {
+				return out, ai.NewError(name, "invalid_schema", nil)
+			}
+			tool := map[string]any{"type": "function", "name": t.Name, "parameters": params}
+			if api.StrictFlag {
+				tool["strict"] = t.Strict
+			}
+			if t.Description != "" {
+				tool["description"] = t.Description
+			}
+			tools = append(tools, tool)
+		}
+		body["tools"] = tools
+	}
+	switch r.ToolChoice.Mode {
+	case ai.ToolAuto, ai.ToolNone, ai.ToolRequired:
+		body["tool_choice"] = string(r.ToolChoice.Mode)
+	case ai.ToolForce:
+		body["tool_choice"] = map[string]any{"type": "function", "name": r.ToolChoice.Name}
+	}
+	if r.Reasoning != nil {
+		if r.Reasoning.BudgetTokens != nil || !api.Efforts[r.Reasoning.Effort] {
+			return out, transport.Unsupported(name)
+		}
+		body["reasoning"] = map[string]any{"effort": string(r.Reasoning.Effort)}
+	}
+	if len(api.Include) > 0 {
+		body["include"] = api.Include
+	}
+	endpoint := strings.TrimRight(cfg.BaseURL, "/")
+	if endpoint == "" {
+		endpoint = api.BaseURL
+	}
+	b, id, err := transport.Do(ctx, cfg, name, endpoint+"/responses", map[string]string{"Authorization": "Bearer " + cfg.APIKey}, body, "x-request-id")
+	out.RequestID = id
+	if err != nil {
+		return out, err
+	}
+	var v struct {
+		ID                string          `json:"id"`
+		Error             json.RawMessage `json:"error"`
+		Status            string          `json:"status"`
+		Model             string          `json:"model"`
+		IncompleteDetails struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+		Output []json.RawMessage `json:"output"`
+		Usage  *usage            `json:"usage"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if out.RequestID == "" {
+		out.RequestID = transport.SafeID(v.ID)
+	}
+	if v.Model != "" {
+		out.Model = v.Model
+	}
+	if v.Usage != nil {
+		out.Usage = v.Usage.parse(api.SeparateReasoning)
+	}
+	if v.Status == "failed" {
+		var failure struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(v.Error, &failure)
+		detail, _ := json.Marshal(map[string]any{"error": v.Error})
+		return out, transport.StatusError(name, failedStatus(failure.Code), out.RequestID, detail)
+	}
+	text, calls, refusal, ok := parseOutput(v.Output)
+	if refusal {
+		out.Status = ai.Refusal
+		out.FinishReason = "refusal"
+		return out, nil
+	}
+	out.Text = text
+	if v.Status == "incomplete" {
+		out.Status = ai.Incomplete
+		out.FinishReason = v.IncompleteDetails.Reason
+		switch v.IncompleteDetails.Reason {
+		case "max_output_tokens":
+			out.IncompleteReason = ai.IncompleteMaxOutputTokens
+		case "content_filter":
+			out.IncompleteReason = ai.IncompleteContentFilter
+		default:
+			out.IncompleteReason = ai.IncompleteOther
+		}
+		if text != "" {
+			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text}
+		}
+		return out, nil
+	}
+	if !ok || v.Status != "completed" || (text == "" && len(calls) == 0) {
+		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if len(calls) == 0 && schema != nil && !json.Valid([]byte(text)) {
+		return out, ai.NewError(name, "invalid_json", nil)
+	}
+	out.Status = ai.Complete
+	out.FinishReason = "completed"
+	out.ToolCalls = calls
+	out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, v.Output)}
+	return out, nil
+}
+
+type usage struct {
+	Total        *int `json:"total_tokens"`
+	Input        *int `json:"input_tokens"`
+	Output       *int `json:"output_tokens"`
+	InputDetails *struct {
+		Cached     *int `json:"cached_tokens"`
+		CacheWrite *int `json:"cache_write_tokens"`
+	} `json:"input_tokens_details"`
+	OutputDetails *struct {
+		Reasoning *int `json:"reasoning_tokens"`
+	} `json:"output_tokens_details"`
+}
+
+// parse converts usage. ReasoningTokens must be a subset of OutputTokens, but with separateReasoning the provider may
+// count them outside the output. The reported total shows which it is; without that evidence the output is unknown.
+func (u *usage) parse(separateReasoning bool) ai.Usage {
+	out := ai.Usage{TotalTokens: u.Total, InputTokens: u.Input, OutputTokens: u.Output}
+	if u.InputDetails != nil {
+		out.CachedInputTokens = u.InputDetails.Cached
+		out.CacheWriteTokens = u.InputDetails.CacheWrite
+	}
+	if u.OutputDetails != nil {
+		out.ReasoningTokens = u.OutputDetails.Reasoning
+	}
+	if !separateReasoning || u.Output == nil || out.ReasoningTokens == nil || *out.ReasoningTokens == 0 {
+		return out
+	}
+	reasoning := *out.ReasoningTokens
+	out.OutputTokens = nil
+	if u.Total != nil && u.Input != nil {
+		switch *u.Total - *u.Input {
+		case *u.Output:
+			out.OutputTokens = u.Output
+		case *u.Output + reasoning:
+			n := *u.Output + reasoning
+			out.OutputTokens = &n
+		}
+	}
+	return out
+}
+
+// failedStatus maps the error code of a response with status "failed", which arrives with HTTP 200, to the HTTP
+// status the same failure has elsewhere. Unknown codes count as server failures.
+func failedStatus(code string) int {
+	switch code {
+	case "rate_limit_exceeded":
+		return 429
+	case "invalid_prompt", "context_length_exceeded", "content_policy_violation":
+		return 400
+	}
+	if strings.Contains(code, "image") {
+		return 400
+	}
+	return 500
+}
+
+// parseOutput extracts text and function calls from Responses output items. ok is false if a call is malformed.
+func parseOutput(items []json.RawMessage) (text string, calls []ai.ToolCall, refusal, ok bool) {
+	ok = true
+	for _, raw := range items {
+		var item struct {
+			Type      string `json:"type"`
+			CallID    string `json:"call_id"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+			Content   []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if json.Unmarshal(raw, &item) != nil {
+			ok = false
+			continue
+		}
+		if item.Type == "function_call" {
+			args, valid := transport.ParseArguments(item.Arguments)
+			if !valid || item.CallID == "" || item.Name == "" {
+				ok = false
+				continue
+			}
+			calls = append(calls, ai.ToolCall{ID: item.CallID, Name: item.Name, Arguments: args})
+			continue
+		}
+		for _, part := range item.Content {
+			if part.Type == "refusal" {
+				return "", nil, true, true
+			}
+			if part.Type == "output_text" {
+				text += part.Text
+			}
+		}
+	}
+	return text, calls, false, ok
+}
+
+func (api API) buildInput(messages []ai.Message) ([]any, error) {
+	name := api.Name
+	input := make([]any, 0, len(messages))
+	for _, m := range messages {
+		switch m.Role {
+		case ai.RoleUser:
+			if len(m.Images) == 0 {
+				input = append(input, map[string]any{"role": "user", "content": m.Text})
+				break
+			}
+			parts := make([]any, 0, len(m.Images)+1)
+			for _, img := range m.Images {
+				if api.NoGIF && img.MIME == "image/gif" {
+					return nil, transport.Unsupported(name)
+				}
+				parts = append(parts, map[string]any{"type": "input_image", "image_url": transport.DataURL(img)})
+			}
+			if m.Text != "" {
+				parts = append(parts, map[string]any{"type": "input_text", "text": m.Text})
+			}
+			input = append(input, map[string]any{"role": "user", "content": parts})
+		case ai.RoleAssistant:
+			if data, ok := transport.UnwrapState(name, m.State); ok {
+				var items []json.RawMessage
+				if json.Unmarshal(data, &items) == nil {
+					if text, calls, refusal, valid := parseOutput(items); valid && !refusal && replayable(items) && transport.SameTurn(m, text, calls) {
+						for _, item := range items {
+							input = append(input, item)
+						}
+						continue
+					}
+				}
+			}
+			if m.Text != "" {
+				input = append(input, map[string]any{"role": "assistant", "content": m.Text})
+			}
+			for _, c := range m.ToolCalls {
+				input = append(input, map[string]any{"type": "function_call", "call_id": c.ID, "name": c.Name, "arguments": string(transport.Arguments(c.Arguments))})
+			}
+		case ai.RoleTool:
+			input = append(input, map[string]any{"type": "function_call_output", "call_id": m.ToolResult.CallID, "output": transport.ResultText(*m.ToolResult)})
+		}
+	}
+	return input, nil
+}
+
+// replayable reports whether output items can be sent back with store:false: every reasoning item must carry its
+// encrypted content, because the API cannot look up unstored items by ID.
+func replayable(items []json.RawMessage) bool {
+	for _, raw := range items {
+		var item struct {
+			Type      string `json:"type"`
+			Encrypted string `json:"encrypted_content"`
+		}
+		if json.Unmarshal(raw, &item) != nil || (item.Type == "reasoning" && item.Encrypted == "") {
+			return false
+		}
+	}
+	return true
+}

@@ -21,7 +21,9 @@ type Request struct {
 	// StableInstructions is system-level guidance that stays the same across requests (persona, rules), sent before
 	// Instructions; the two are joined by a blank line. Providers with explicit prompt caching (Anthropic) mark the
 	// prefix up to it, and the conversation, as cacheable; the others send the joined text as one system prompt and
-	// rely on their automatic prefix caching. Leave it empty to send no cache marks.
+	// rely on their automatic prefix caching; OpenRouter marks it for models that cache only on request (Claude, Qwen).
+	// The text of a lone Prompt is not marked, because a one-off question would pay for a cache write that nothing reads.
+	// Leave it empty to send no cache marks.
 	StableInstructions string
 	Messages           []Message
 	Tools              []Tool
@@ -63,7 +65,8 @@ type Message struct {
 	ToolResult *ToolResult
 	// State is opaque provider data (reasoning items, thought signatures) that some providers require to be sent back
 	// unchanged. Store it with the message and return it as is. It is used only by the provider that produced it and
-	// only while Text and ToolCalls still match it; otherwise the turn is rebuilt from Text and ToolCalls.
+	// only while Text and ToolCalls still match it; otherwise the turn is rebuilt from Text and ToolCalls. Claude also
+	// binds its reasoning to the instructions, tools and messages before it: if those change, the reasoning is left out.
 	State json.RawMessage `json:",omitempty"`
 }
 
@@ -120,6 +123,7 @@ const (
 	EffortMedium  Effort = "medium"
 	EffortHigh    Effort = "high"
 	EffortXHigh   Effort = "xhigh"
+	EffortMax     Effort = "max"
 )
 
 // Reasoning sets either a provider-neutral effort level or a token budget, not both. Readable reasoning is never
@@ -146,12 +150,14 @@ const (
 	IncompleteOther           IncompleteReason = "other"
 )
 
-// CachedInputTokens is a subset of InputTokens, and ReasoningTokens a subset of OutputTokens. Nil means unknown.
+// CachedInputTokens (cache reads) and CacheWriteTokens are subsets of InputTokens, and ReasoningTokens a subset of
+// OutputTokens. Nil means unknown.
 type Usage struct {
 	InputTokens       *int `json:"input_tokens,omitempty"`
 	OutputTokens      *int `json:"output_tokens,omitempty"`
 	TotalTokens       *int `json:"total_tokens,omitempty"`
 	CachedInputTokens *int `json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens  *int `json:"cache_write_tokens,omitempty"`
 	ReasoningTokens   *int `json:"reasoning_tokens,omitempty"`
 }
 
@@ -165,22 +171,50 @@ type Response struct {
 	Message                                        Message
 	Usage                                          Usage
 }
+
+// Config configures a provider. A nil HTTPClient means a client with a 10-minute timeout, because reasoning models can
+// take minutes to answer; use a context deadline for shorter limits.
 type Config struct {
 	APIKey, BaseURL string
 	HTTPClient      *http.Client
 }
 
+// Error codes classify errors reported by a provider (Kind http). They are fixed values chosen by this library from
+// the HTTP status and known provider identifiers, never upstream text. New codes may be added.
+const (
+	// CodeContextLength: the conversation does not fit the model's context window.
+	CodeContextLength = "context_length"
+	// CodeInvalidHistory: the provider rejected replayed reasoning or signatures (see Message.State).
+	CodeInvalidHistory  = "invalid_history"
+	CodeInvalidSchema   = "invalid_schema"
+	CodeInvalidRequest  = "invalid_request"
+	CodeQuota           = "quota"
+	CodeRateLimit       = "rate_limit"
+	CodeAuth            = "auth"
+	CodePermission      = "permission"
+	CodeNotFound        = "not_found"
+	CodeContentPolicy   = "content_policy"
+	CodeRequestTooLarge = "request_too_large"
+	CodeTimeout         = "timeout"
+	CodeOverloaded      = "overloaded"
+	CodeServer          = "server"
+)
+
 // Error is a safe error. Kind values include configuration, invalid_options, invalid_request, invalid_schema,
 // unsupported, http, timeout, cancelled, transport, read, invalid_response, invalid_json and response_too_large.
+// Code is one of the Code constants when Kind is http, or empty if the error could not be classified.
 type Error struct {
-	Kind, Provider, FinishReason, RequestID string
-	StatusCode                              int
-	RetryAfter                              time.Duration
-	Retryable                               bool
-	cause                                   error
+	Kind, Code, Provider, FinishReason, RequestID string
+	StatusCode                                    int
+	RetryAfter                                    time.Duration
+	Retryable                                     bool
+	cause                                         error
 }
 
 func (e *Error) Error() string {
+	if e.Code != "" {
+		return fmt.Sprintf("ai %s: %s (status %d, %s)", e.Provider, e.Kind, e.StatusCode, e.Code)
+	}
 	return fmt.Sprintf("ai %s: %s (status %d)", e.Provider, e.Kind, e.StatusCode)
 }
 func (e *Error) Unwrap() error { return e.cause }

@@ -17,8 +17,39 @@ type Client struct{ cfg ai.Config }
 
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
 
+// cachesOnRequest reports whether the upstream caches prompts only where the request marks them.
+func cachesOnRequest(model string) bool {
+	return strings.HasPrefix(model, "anthropic/") || strings.HasPrefix(model, "qwen/")
+}
+
+func cachedText(s string) map[string]any {
+	return map[string]any{"type": "text", "text": s, "cache_control": map[string]any{"type": "ephemeral"}}
+}
+
+// markLastUser puts a cache mark on the text of the latest user message, so a tool loop reuses the conversation up to
+// it. OpenRouter documents marks on text parts only, so tool results are not marked.
+func markLastUser(messages []any) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg, ok := messages[i].(map[string]any)
+		if !ok || msg["role"] != "user" {
+			continue
+		}
+		switch content := msg["content"].(type) {
+		case string:
+			msg["content"] = []any{cachedText(content)}
+		case []any:
+			if part, ok := content[len(content)-1].(map[string]any); ok && part["type"] == "text" {
+				content[len(content)-1] = cachedText(part["text"].(string))
+			}
+		}
+		return
+	}
+}
+
 type apiError struct {
-	Code json.RawMessage `json:"code"`
+	Code     json.RawMessage `json:"code"`
+	Message  json.RawMessage `json:"message,omitempty"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 
 // status returns the HTTP status to report for an upstream error object: its code if within 400..599, else 502.
@@ -43,18 +74,28 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if err := transport.ValidateRouted(c.cfg, r, name); err != nil {
 		return out, err
 	}
-	schema, err := transport.Schema(r.Schema, true)
+	schema, err := transport.Schema(r.Schema, transport.OpenAISchema)
 	if err != nil {
 		return out, ai.NewError(name, "invalid_schema", nil)
 	}
 	messages := make([]any, 0, len(r.Messages)+2)
-	if sys := r.SystemText(); sys != "" {
+	mark := r.StableInstructions != "" && cachesOnRequest(r.Model)
+	if mark {
+		parts := []any{cachedText(r.StableInstructions)}
+		if r.Instructions != "" {
+			parts = append(parts, map[string]any{"type": "text", "text": r.Instructions})
+		}
+		messages = append(messages, map[string]any{"role": "system", "content": parts})
+	} else if sys := r.SystemText(); sys != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": sys})
 	}
 	if len(r.Messages) == 0 {
 		messages = append(messages, map[string]any{"role": "user", "content": r.Prompt})
 	} else {
 		messages = append(messages, buildMessages(r.Messages)...)
+		if mark {
+			markLastUser(messages)
+		}
 	}
 	body := map[string]any{"model": r.Model, "messages": messages}
 	if r.Temperature != nil {
@@ -69,7 +110,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if len(r.Tools) > 0 {
 		tools := make([]any, 0, len(r.Tools))
 		for _, t := range r.Tools {
-			params, err := transport.ToolSchema(t.Parameters, t.Strict)
+			params, err := transport.ToolSchema(t.Parameters, transport.OpenAISchema, t.Strict)
 			if err != nil {
 				return out, ai.NewError(name, "invalid_schema", nil)
 			}
@@ -105,7 +146,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if endpoint == "" {
 		endpoint = "https://openrouter.ai/api/v1"
 	}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/chat/completions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, "x-request-id", body)
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/chat/completions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, body, "x-generation-id", "x-request-id")
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -124,7 +165,8 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			Completion    *int `json:"completion_tokens"`
 			Total         *int `json:"total_tokens"`
 			PromptDetails *struct {
-				Cached *int `json:"cached_tokens"`
+				Cached     *int `json:"cached_tokens"`
+				CacheWrite *int `json:"cache_write_tokens"`
 			} `json:"prompt_tokens_details"`
 			CompletionDetails *struct {
 				Reasoning *int `json:"reasoning_tokens"`
@@ -141,7 +183,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		out.Model = v.Model
 	}
 	if v.Error != nil {
-		return out, transport.StatusError(name, v.Error.status(), out.RequestID)
+		return out, transport.StatusError(name, v.Error.status(), out.RequestID, b)
 	}
 	if len(v.Choices) == 0 {
 		return out, ai.NewError(name, "invalid_response", nil)
@@ -152,7 +194,8 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		finish = *choice.FinishReason
 	}
 	if choice.Error != nil || finish == "error" {
-		return out, transport.StatusError(name, choice.Error.status(), out.RequestID)
+		detail, _ := json.Marshal(map[string]any{"error": choice.Error})
+		return out, transport.StatusError(name, choice.Error.status(), out.RequestID, detail)
 	}
 	if v.Usage != nil {
 		out.Usage.InputTokens = v.Usage.Prompt
@@ -160,6 +203,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		out.Usage.TotalTokens = v.Usage.Total
 		if v.Usage.PromptDetails != nil {
 			out.Usage.CachedInputTokens = v.Usage.PromptDetails.Cached
+			out.Usage.CacheWriteTokens = v.Usage.PromptDetails.CacheWrite
 		}
 		if v.Usage.CompletionDetails != nil {
 			out.Usage.ReasoningTokens = v.Usage.CompletionDetails.Reasoning

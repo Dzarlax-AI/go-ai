@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased (v0.5.0)
+
+### Added
+
+- Provider `xai` (Grok, Responses API at `https://api.grok.com/v1`): text, structured output, conversations, tools, images and reasoning.
+- `EffortMax` for OpenAI, Claude and OpenRouter; Gemini and xAI return `unsupported`.
+- `Error.Code`: a fixed classification of `http` errors (`context_length`, `invalid_history`, `quota`, `rate_limit` and others). It is also shown by `Error()`.
+- `Usage.CacheWriteTokens` for OpenAI, Claude and OpenRouter, and `ReasoningTokens` for Claude.
+- Schemas accept local `$ref`/`$defs`, `const`, and the constraint keywords each provider enforces; `title`, `default` and `$schema` are dropped.
+- OpenAI fine-tuned model IDs (`ft:...`).
+
+### Fixed
+
+- Claude conversations no longer fail with HTTP 400 when instructions, tools or earlier messages change: reasoning that no longer matches its prefix is left out on replay. Claude `Message.State` gains a prefix fingerprint; it stays compatible with earlier versions in both directions.
+- OpenAI responses with status `failed` keep their cause and retryability instead of becoming `invalid_response`.
+- Gemini reports reasoning and output tokens when the output limit ends a response before any answer.
+- Claude and Qwen models through OpenRouter use prompt caching with `StableInstructions`.
+- OpenRouter HTTP errors carry the generation ID as `RequestID`; `response_too_large` errors carry the request ID.
+
+### Changed
+
+- The default HTTP client times out after 10 minutes instead of 60 seconds. Set a context deadline if you relied on the old limit.
+- Claude requests without `MaxOutputTokens` send 32000 instead of 8192.
+- `EffortNone` on Gemini 4 returns `unsupported`; it was silently ignored by the model.
+- A request with neither `Prompt` nor `Messages` returns `invalid_request` before any HTTP request.
+
 ## v0.4.0
 
 ### Added

@@ -84,7 +84,7 @@ func TestBasicRequest(t *testing.T) {
 	if js(f.body["messages"]) != `[{"content":"hello","role":"user"}]` || f.body["system"] != "be nice" {
 		t.Fatal(string(f.raw))
 	}
-	if f.body["max_tokens"] != float64(8192) {
+	if f.body["max_tokens"] != float64(32000) {
 		t.Fatal(f.body["max_tokens"])
 	}
 	if _, ok := f.body["output_config"]; ok {
@@ -288,7 +288,7 @@ func TestReasoning(t *testing.T) {
 	for _, c := range []struct {
 		n   int
 		max int
-	}{{1023, 8192}, {0, 8192}, {2048, 2048}, {4000, 3000}} {
+	}{{1023, 32000}, {0, 32000}, {2048, 2048}, {4000, 3000}} {
 		m := c.max
 		f, err = budget(c.n, &m)
 		if kind(err) != "invalid_options" || f.calls != 0 {

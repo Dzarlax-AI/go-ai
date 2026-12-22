@@ -30,7 +30,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if err := transport.Validate(c.cfg, r, name); err != nil {
 		return out, err
 	}
-	schema, err := transport.Schema(r.Schema, false)
+	schema, err := transport.Schema(r.Schema, transport.GeminiSchema)
 	if err != nil {
 		return out, ai.NewError(name, "invalid_schema", nil)
 	}
@@ -49,6 +49,8 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		switch {
 		case rs.BudgetTokens != nil:
 			config["thinkingConfig"] = map[string]any{"thinkingBudget": *rs.BudgetTokens}
+		case rs.Effort == ai.EffortMax || (rs.Effort == ai.EffortNone && alwaysThinks(r.Model)):
+			return out, transport.Unsupported(name)
 		case rs.Effort == ai.EffortNone:
 			config["thinkingConfig"] = map[string]any{"thinkingBudget": 0}
 		default:
@@ -71,7 +73,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			if t.Strict {
 				return out, transport.Unsupported(name)
 			}
-			params, err := transport.ToolSchema(t.Parameters, false)
+			params, err := transport.ToolSchema(t.Parameters, transport.GeminiSchema, false)
 			if err != nil {
 				return out, ai.NewError(name, "invalid_schema", nil)
 			}
@@ -103,7 +105,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
 	}
 	endpoint += "/" + url.PathEscape(r.Model) + ":generateContent"
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint, map[string]string{"x-goog-api-key": c.cfg.APIKey}, "x-request-id", body)
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint, map[string]string{"x-goog-api-key": c.cfg.APIKey}, body, "x-request-id")
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -151,6 +153,10 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			out.Usage.ReasoningTokens = &reasoning
 			output := *v.Usage.Output + reasoning
 			out.Usage.OutputTokens = &output
+		} else if v.Usage.Input != nil && v.Usage.Total != nil && v.Usage.Reasoning != nil && *v.Usage.Input+*v.Usage.Reasoning == *v.Usage.Total {
+			// The output limit ended the response before any answer: the total shows that thoughts are the whole output.
+			out.Usage.ReasoningTokens = v.Usage.Reasoning
+			out.Usage.OutputTokens = v.Usage.Reasoning
 		}
 	}
 	if v.PromptFeedback.BlockReason != "" {
@@ -196,6 +202,12 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	out.ToolCalls = calls
 	out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, savedTurn{Parts: parts, Batch: batch})}
 	return out, nil
+}
+
+// alwaysThinks reports whether model is of the Gemini 4 generation, where thinking cannot be turned off: a zero budget
+// is silently replaced by the nearest level.
+func alwaysThinks(model string) bool {
+	return strings.HasPrefix(model, "gemini-4") || strings.HasPrefix(model, "gemini-helium")
 }
 
 // stripThoughts blanks thought text but keeps the parts, so their thought signatures can be replayed.

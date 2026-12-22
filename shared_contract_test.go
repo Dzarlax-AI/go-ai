@@ -16,6 +16,7 @@ import (
 	"github.com/Dzarlax-AI/go-ai/providers/gemini"
 	"github.com/Dzarlax-AI/go-ai/providers/openai"
 	"github.com/Dzarlax-AI/go-ai/providers/openrouter"
+	"github.com/Dzarlax-AI/go-ai/providers/xai"
 )
 
 // TestAllProvidersSharedContract checks behavior every provider must share: validation before any HTTP call,
@@ -25,6 +26,7 @@ func TestAllProvidersSharedContract(t *testing.T) {
 		"openai":     func(c ai.Config) ai.Provider { return openai.New(c) },
 		"gemini":     func(c ai.Config) ai.Provider { return gemini.New(c) },
 		"anthropic":  func(c ai.Config) ai.Provider { return anthropic.New(c) },
+		"xai":        func(c ai.Config) ai.Provider { return xai.New(c) },
 		"openrouter": func(c ai.Config) ai.Provider { return openrouter.New(c) },
 	}
 	for name, build := range providers {
@@ -61,6 +63,7 @@ func TestAllProvidersSharedContract(t *testing.T) {
 			two := 2
 			for want, r := range map[string][]ai.Request{
 				"invalid_request": {
+					{Model: "m"},
 					{Model: "m", Prompt: "x", Messages: []ai.Message{user}},
 					{Model: "m", Messages: []ai.Message{{Role: "system", Text: "x"}}},
 					{Model: "m", Messages: []ai.Message{user, {Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: "missing"}}}},

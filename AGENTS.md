@@ -8,7 +8,13 @@
 
 ## Architecture
 
-Package `ai` defines provider-neutral generation contracts. `providers/openai` and `providers/gemini` implement them; `internal/transport` handles validation, schema normalization and HTTP. Preserve one-attempt behavior, safe errors, usage semantics, and schema handling. Tests and examples use synthetic HTTP responses and must not call real providers.
+Package `ai` defines provider-neutral generation contracts. `providers/openai`, `providers/gemini`, `providers/anthropic`, `providers/xai` and `providers/openrouter` implement them; OpenAI and xAI share `internal/responses`; `internal/transport` handles validation, schema normalization and HTTP. Preserve one-attempt behavior, safe errors, usage semantics, and schema handling. Tests and examples use synthetic HTTP responses and must not call real providers.
+
+## Language and plans
+
+- Everything in this public repository is in English: code, comments, documentation, plans, commit messages and pull requests, whatever language the discussion uses.
+- Keep plans here, not in other repositories: `docs/roadmap.md` for direction, `docs/ai-plans/YYYY-MM-DD-<topic>.md` for one plan each. Update the plan's status and results when the work is done.
+- Do not name private projects, their paths or internal details; describe consumers generically.
 
 ## Environment variables
 

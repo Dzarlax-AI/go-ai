@@ -16,7 +16,7 @@ func TestMissingUsageSubsetsRemainUnknown(t *testing.T) {
 	client := &http.Client{Transport: fakeRoundTrip(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":[{"content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10,"output_tokens":4}}`))}, nil
 	})}
-	response, err := New(ai.Config{APIKey: "test", BaseURL: "https://fake.invalid", HTTPClient: client}).Generate(context.Background(), ai.Request{Model: "model"})
+	response, err := New(ai.Config{APIKey: "test", BaseURL: "https://fake.invalid", HTTPClient: client}).Generate(context.Background(), ai.Request{Model: "model", Prompt: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

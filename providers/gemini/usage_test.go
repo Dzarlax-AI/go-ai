@@ -27,6 +27,7 @@ func TestUsageProtoJSONDefaults(t *testing.T) {
 		{"thinking and cache", `,"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4,"cachedContentTokenCount":3,"thoughtsTokenCount":2,"totalTokenCount":16}`, intPtr(10), intPtr(6), intPtr(16), intPtr(3), intPtr(2)},
 		{"no metadata", ``, nil, nil, nil, nil, nil},
 		{"missing parent counts", `,"usageMetadata":{"cachedContentTokenCount":3,"thoughtsTokenCount":2,"totalTokenCount":20}`, nil, nil, intPtr(20), nil, nil},
+		{"thoughts are the whole output", `,"usageMetadata":{"promptTokenCount":10,"thoughtsTokenCount":500,"totalTokenCount":510}`, intPtr(10), intPtr(500), intPtr(510), intPtr(0), intPtr(500)},
 		{"partial prompt only", `,"usageMetadata":{"promptTokenCount":10}`, intPtr(10), nil, nil, intPtr(0), nil},
 		{"partial candidate only", `,"usageMetadata":{"candidatesTokenCount":4}`, nil, intPtr(4), nil, nil, intPtr(0)},
 	}
