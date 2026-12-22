@@ -269,7 +269,7 @@ func failedStatus(code, kind string) int {
 	switch code {
 	case "rate_limit_exceeded":
 		return 429
-	case "invalid_api_key":
+	case "invalid_api_key", "api_key_invalid":
 		return 401
 	case "invalid_prompt", "context_length_exceeded", "content_policy_violation":
 		return 400
