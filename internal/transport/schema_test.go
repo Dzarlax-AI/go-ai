@@ -8,7 +8,7 @@ import (
 
 func TestSchemaNormalization(t *testing.T) {
 	raw := json.RawMessage(`{"type":"OBJECT","properties":{"required":{"type":"STRING"},"optional":{"type":"ARRAY","items":{"type":"INTEGER"}}},"required":["required"],"additionalProperties":true}`)
-	s, err := Schema(raw, true)
+	s, err := Schema(raw, OpenAISchema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestSchemaNormalization(t *testing.T) {
 		t.Fatal("uppercase nested type")
 	}
 	for _, raw := range []string{`{"type":"object","properties":{},"$ref":"x"}`, `{"type":"array"}`, `null`, strings.Repeat("x", MaxSchema+1)} {
-		if _, err := Schema(json.RawMessage(raw), true); err == nil {
+		if _, err := Schema(json.RawMessage(raw), OpenAISchema); err == nil {
 			t.Fatalf("accepted invalid schema %q", raw[:min(len(raw), 50)])
 		}
 	}
@@ -40,7 +40,7 @@ func TestSchemaNormalization(t *testing.T) {
 func TestNestedAnyOfHealthShape(t *testing.T) {
 	raw := json.RawMessage(`{"type":"object","properties":{"insight":{"anyOf":[{"type":"null"},{"type":"object","properties":{"text":{"type":"string"},"fact_ids":{"type":"array","items":{"type":"string"}},"stance":{"type":"string","enum":["agree","qualify","disagree"]}},"required":["text","fact_ids","stance"],"additionalProperties":false}]}},"required":["insight"],"additionalProperties":false}`)
 	for _, strict := range []bool{false, true} {
-		s, err := Schema(raw, strict)
+		s, err := Schema(raw, map[bool]Dialect{false: GeminiSchema, true: OpenAISchema}[strict])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,9 +57,9 @@ func TestNestedAnyOfHealthShape(t *testing.T) {
 			t.Fatal("lost required")
 		}
 	}
-	bad := []string{`{"anyOf":[{"type":"object","properties":{}},{"type":"null"}]}`, `{"type":"object","properties":{"a":{"type":"number","minimum":2}}}`, `{"type":"object","properties":{"a":{"anyOf":[{"type":"string"},{"type":"null"}],"minLength":2}}}`, `{"type":"object","properties":{"a":{"$ref":"#/$defs/a"}}}`}
+	bad := []string{`{"anyOf":[{"type":"object","properties":{}},{"type":"null"}]}`, `{"type":"object","properties":{"a":{"type":"number","minimum":"2"}}}`, `{"type":"object","properties":{"a":{"anyOf":[{"type":"string"},{"type":"null"}],"minLength":2}}}`, `{"type":"object","properties":{"a":{"$ref":"#/$defs/a"}}}`}
 	for _, schema := range bad {
-		if _, err := Schema(json.RawMessage(schema), true); err == nil {
+		if _, err := Schema(json.RawMessage(schema), OpenAISchema); err == nil {
 			t.Fatalf("accepted %s", schema)
 		}
 	}

@@ -209,3 +209,37 @@ func TestIDlessResultsFollowCallOrder(t *testing.T) {
 		t.Fatalf("results must follow call order: %s", c.raw)
 	}
 }
+
+func TestHydrogenLowThinkingLevel(t *testing.T) {
+	c := &capture{}
+	client := newClient(c, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"ok"}]}}]}`)
+	_, err := client.Generate(context.Background(), ai.Request{Model: "gemini-4-hydrogen", Prompt: "test", Reasoning: &ai.Reasoning{Effort: ai.EffortLow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonOf(t, c.body["generationConfig"].(map[string]any)["thinkingConfig"]); got != `{"thinkingLevel":"LOW"}` {
+		t.Fatal(got)
+	}
+}
+
+func TestThinkingThatCannotBeTurnedOff(t *testing.T) {
+	const ok = `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"ok"}]}}]}`
+	for _, tc := range []struct {
+		model  string
+		effort ai.Effort
+		sent   bool
+	}{
+		{"gemini-4-neon", ai.EffortNone, false},
+		{"gemini-helium", ai.EffortNone, false},
+		{"gemini-2.5-flash-lite", ai.EffortNone, true},
+		{"gemini-4-neon", ai.EffortXHigh, true},
+		{"gemini-4-neon", ai.EffortMax, false},
+	} {
+		c := &capture{}
+		_, err := newClient(c, ok).Generate(context.Background(), ai.Request{Model: tc.model, Prompt: "x", Reasoning: &ai.Reasoning{Effort: tc.effort}})
+		var e *ai.Error
+		if tc.sent != (err == nil) || (!tc.sent && (!errors.As(err, &e) || e.Kind != "unsupported" || c.body != nil)) {
+			t.Fatalf("%s %s: %v", tc.model, tc.effort, err)
+		}
+	}
+}

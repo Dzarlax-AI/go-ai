@@ -33,7 +33,7 @@ func TestStatusRetryAndSafeID(t *testing.T) {
 			client := &http.Client{Transport: rt(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: status, Header: http.Header{"Retry-After": []string{"999999999999999999999999999999999"}, "X-Request-Id": []string{"unsafe\nvalue"}}, Body: io.NopCloser(strings.NewReader("private response"))}, nil
 			})}
-			_, id, err := Do(context.Background(), ai.Config{HTTPClient: client}, "test", "http://fake.invalid", map[string]string{"Authorization": "secret"}, "x-request-id", nil)
+			_, id, err := Do(context.Background(), ai.Config{HTTPClient: client}, "test", "http://fake.invalid", map[string]string{"Authorization": "secret"}, nil, "x-request-id")
 			var e *ai.Error
 			if !errors.As(err, &e) || e.StatusCode != status || e.Kind != "http" || e.RetryAfter != time.Duration(math.MaxInt64) || id != "" || strings.Contains(err.Error(), "private") {
 				t.Fatalf("id %q err %+v", id, err)
@@ -58,7 +58,7 @@ func TestBlockedReadContext(t *testing.T) {
 			})}
 			done := make(chan error, 1)
 			go func() {
-				_, _, err := Do(ctx, ai.Config{HTTPClient: client}, "test", "http://fake.invalid", map[string]string{"Authorization": "secret"}, "x-request-id", nil)
+				_, _, err := Do(ctx, ai.Config{HTTPClient: client}, "test", "http://fake.invalid", map[string]string{"Authorization": "secret"}, nil, "x-request-id")
 				done <- err
 			}()
 			<-started
@@ -79,7 +79,7 @@ func TestBlockedReadContext(t *testing.T) {
 }
 func TestValidateInputs(t *testing.T) {
 	cfg := ai.Config{APIKey: "key"}
-	req := ai.Request{Model: "model"}
+	req := ai.Request{Model: "model", Prompt: "x"}
 	if err := Validate(cfg, req, "test"); err != nil {
 		t.Fatal(err)
 	}

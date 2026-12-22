@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	name             = "anthropic"
-	version          = "2026-10-21"
-	defaultMaxTokens = 8192
+	name    = "anthropic"
+	version = "2026-10-21"
+	// defaultMaxTokens leaves room for thinking, which counts toward the limit and is always on in current models.
+	defaultMaxTokens = 32000
 )
 
 type Client struct{ cfg ai.Config }
@@ -29,7 +30,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if r.Temperature != nil {
 		return out, transport.Unsupported(name)
 	}
-	schema, err := transport.Schema(r.Schema, true)
+	schema, err := transport.Schema(r.Schema, transport.ClaudeSchema)
 	if err != nil {
 		return out, ai.NewError(name, "invalid_schema", nil)
 	}
@@ -50,20 +51,10 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	case r.Instructions != "":
 		body["system"] = r.Instructions
 	}
-	if len(r.Messages) == 0 {
-		body["messages"] = []any{map[string]any{"role": "user", "content": r.Prompt}}
-	} else {
-		messages := buildMessages(r.Messages)
-		if cache {
-			// A mark on the last block lets the next call of a tool loop reuse the whole conversation.
-			markLast(messages)
-		}
-		body["messages"] = messages
-	}
 	if len(r.Tools) > 0 {
 		tools := make([]any, 0, len(r.Tools))
 		for _, t := range r.Tools {
-			params, err := transport.ToolSchema(t.Parameters, t.Strict)
+			params, err := transport.ToolSchema(t.Parameters, transport.ClaudeSchema, t.Strict)
 			if err != nil {
 				return out, ai.NewError(name, "invalid_schema", nil)
 			}
@@ -77,6 +68,21 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			tools = append(tools, tool)
 		}
 		body["tools"] = tools
+	}
+	prefix := newFingerprint(r, body["tools"])
+	if len(r.Messages) == 0 {
+		messages := []any{map[string]any{"role": "user", "content": r.Prompt}}
+		prefix.addMessage(messages[0])
+		body["messages"] = messages
+	} else {
+		messages, saved := buildMessages(r.Messages)
+		// Models with a thinking budget predate the prefix check and need the open turn's thinking back.
+		bindThinking(prefix, messages, saved, r.Reasoning == nil || r.Reasoning.BudgetTokens == nil)
+		if cache {
+			// A mark on the last block lets the next call of a tool loop reuse the whole conversation.
+			markLast(messages)
+		}
+		body["messages"] = messages
 	}
 	switch r.ToolChoice.Mode {
 	case ai.ToolAuto:
@@ -109,7 +115,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 				body["thinking"] = map[string]any{"type": "disabled"}
 			case ai.EffortMinimal:
 				return out, transport.Unsupported(name)
-			case ai.EffortLow, ai.EffortMedium, ai.EffortHigh, ai.EffortXHigh:
+			case ai.EffortLow, ai.EffortMedium, ai.EffortHigh, ai.EffortXHigh, ai.EffortMax:
 				outputConfig["effort"] = string(rs.Effort)
 			}
 		}
@@ -122,7 +128,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		endpoint = "https://api.anthropic.com/v1"
 	}
 	headers := map[string]string{"x-api-key": c.cfg.APIKey, "anthropic-version": version}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/messages", headers, "request-id", body)
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/messages", headers, body, "request-id")
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -137,6 +143,9 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			Output        *int `json:"output_tokens"`
 			CacheRead     *int `json:"cache_read_input_tokens"`
 			CacheCreation *int `json:"cache_creation_input_tokens"`
+			OutputDetails *struct {
+				Thinking *int `json:"thinking_tokens"`
+			} `json:"output_tokens_details"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(b, &v) != nil {
@@ -160,6 +169,10 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 			in := *v.Usage.Input + read + created
 			out.Usage.InputTokens = &in
 			out.Usage.CachedInputTokens = &read
+			out.Usage.CacheWriteTokens = &created
+		}
+		if v.Usage.OutputDetails != nil {
+			out.Usage.ReasoningTokens = v.Usage.OutputDetails.Thinking
 		}
 		out.Usage.OutputTokens = v.Usage.Output
 	}
@@ -180,7 +193,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		out.Status = ai.Complete
 		out.Text = text
 		out.ToolCalls = calls
-		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, v.Content)}
+		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, savedTurn{Prefix: prefix.sum(), Content: v.Content})}
 	default:
 		out.Status = ai.Incomplete
 		if v.StopReason == "max_tokens" {
@@ -249,15 +262,21 @@ func markLast(messages []any) {
 	}
 }
 
-func buildMessages(messages []ai.Message) []any {
-	out := make([]any, 0, len(messages))
+// buildMessages encodes the conversation. saved holds, for each encoded message, the prefix recorded in its State.
+func buildMessages(messages []ai.Message) (out []any, saved []string) {
+	out = make([]any, 0, len(messages))
 	for i := 0; i < len(messages); i++ {
 		m := messages[i]
 		switch m.Role {
 		case ai.RoleUser:
 			out = append(out, map[string]any{"role": "user", "content": userContent(m)})
 		case ai.RoleAssistant:
-			out = append(out, map[string]any{"role": "assistant", "content": assistantContent(m)})
+			if turn, ok := replayed(m); ok {
+				out = append(out, map[string]any{"role": "assistant", "content": turn.Content})
+				saved = append(saved, turn.Prefix)
+				continue
+			}
+			out = append(out, map[string]any{"role": "assistant", "content": rebuiltContent(m)})
 		case ai.RoleTool:
 			var content []any
 			for ; i < len(messages) && messages[i].Role == ai.RoleTool; i++ {
@@ -275,8 +294,9 @@ func buildMessages(messages []ai.Message) []any {
 			}
 			out = append(out, map[string]any{"role": "user", "content": content})
 		}
+		saved = append(saved, "")
 	}
-	return out
+	return out, saved
 }
 
 // userContent encodes a user message: image blocks first, then a text block if there is text.
@@ -293,15 +313,8 @@ func userContent(m ai.Message) []any {
 	return content
 }
 
-func assistantContent(m ai.Message) any {
-	if data, ok := transport.UnwrapState(name, m.State); ok {
-		var blocks []json.RawMessage
-		if json.Unmarshal(data, &blocks) == nil {
-			if text, calls, valid := parseContent(blocks); valid && transport.SameTurn(m, text, calls) {
-				return blocks
-			}
-		}
-	}
+// rebuiltContent encodes an assistant message from its fields, without provider state.
+func rebuiltContent(m ai.Message) []any {
 	var content []any
 	if m.Text != "" {
 		content = append(content, textBlock(m.Text))

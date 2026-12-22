@@ -112,15 +112,19 @@ func ResultText(r ai.ToolResult) string {
 	return string(b)
 }
 
-// ToolSchema converts tool parameters. Strict tools use the bounded Schema normalization; other tools only need a
+// ToolSchema converts tool parameters. Strict tools use the bounded Schema normalization of d; other tools only need a
 // JSON object with type "object" within size and depth limits and are passed through unchanged, because tool schemas
 // (for example from MCP servers) commonly use keywords that structured output rejects.
-func ToolSchema(raw json.RawMessage, strict bool) (map[string]any, error) {
+func ToolSchema(raw json.RawMessage, d Dialect, strict bool) (map[string]any, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		raw = json.RawMessage(`{"type":"object","properties":{}}`)
 	}
 	if strict {
-		return Schema(raw, true)
+		root, err := Schema(raw, d)
+		if err == nil && root["type"] != "object" {
+			err = errors.New("root must be object")
+		}
+		return root, err
 	}
 	if len(raw) > MaxSchema {
 		return nil, errors.New("schema too large")

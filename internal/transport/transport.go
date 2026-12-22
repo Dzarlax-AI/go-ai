@@ -19,10 +19,16 @@ import (
 const MaxRequest = 8 << 20
 const MaxResponse = 2 << 20
 
+// defaultTimeout applies when the caller supplies no HTTP client. Reasoning models can take minutes to answer.
+const defaultTimeout = 10 * time.Minute
+
 var modelID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // routedModelID also accepts router-style IDs such as "vendor/model" and "vendor/model:variant".
 var routedModelID = regexp.MustCompile(`^(?:[A-Za-z0-9._-]{1,64}/)?[A-Za-z0-9._-][A-Za-z0-9._:-]{0,127}$`)
+
+// tunedModelID also accepts fine-tuned model IDs such as "ft:gpt-4.1-mini:org::id".
+var tunedModelID = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._:-]{0,255}$`)
 
 // Validate rejects malformed inputs before any network activity.
 func Validate(cfg ai.Config, r ai.Request, provider string) error {
@@ -32,6 +38,11 @@ func Validate(cfg ai.Config, r ai.Request, provider string) error {
 // ValidateRouted is Validate for routers whose model IDs carry a vendor prefix. The model is only sent in the body.
 func ValidateRouted(cfg ai.Config, r ai.Request, provider string) error {
 	return validate(cfg, r, provider, routedModelID)
+}
+
+// ValidateTuned is Validate for providers whose fine-tuned model IDs contain colons. The model is only sent in the body.
+func ValidateTuned(cfg ai.Config, r ai.Request, provider string) error {
+	return validate(cfg, r, provider, tunedModelID)
 }
 
 func validate(cfg ai.Config, r ai.Request, provider string, model *regexp.Regexp) error {
@@ -71,10 +82,12 @@ func contextError(provider string, err error) *ai.Error {
 }
 
 // StatusError is the safe error for a provider-reported HTTP status, including errors reported inside a 200 body.
-func StatusError(provider string, status int, id string) *ai.Error {
+// body is the JSON that describes the error; it only selects Code and is not kept.
+func StatusError(provider string, status int, id string, body []byte) *ai.Error {
 	e := ai.NewError(provider, "http", nil)
 	e.StatusCode = status
 	e.RequestID = id
+	e.Code = classify(status, body)
 	e.Retryable = status == 408 || status == 429 || status >= 500
 	return e
 }
@@ -119,8 +132,9 @@ func retryAfter(v string) time.Duration {
 	return 0
 }
 
-// Do performs one POST attempt. headers are set on the request; idHeader names the response request-id header.
-func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, idHeader string, body any) ([]byte, string, error) {
+// Do performs one POST attempt. headers are set on the request; the first idHeaders response header present is the
+// request ID.
+func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, idHeaders ...string) ([]byte, string, error) {
 	b, err := json.Marshal(body)
 	if err != nil || len(b) > MaxRequest {
 		return nil, "", ai.NewError(provider, "request_too_large_or_invalid", nil)
@@ -135,7 +149,7 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers m
 	}
 	client := cfg.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		client = &http.Client{Timeout: defaultTimeout}
 	}
 	copyClient := *client
 	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -144,9 +158,16 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers m
 		return nil, "", contextError(provider, err)
 	}
 	defer resp.Body.Close()
-	id := SafeID(resp.Header.Get(idHeader))
+	id := ""
+	for _, h := range idHeaders {
+		if id = SafeID(resp.Header.Get(h)); id != "" {
+			break
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
-		e := StatusError(provider, resp.StatusCode, id)
+		// The body only refines the error code, so a failed read is not an error of its own.
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+		e := StatusError(provider, resp.StatusCode, id, detail)
 		e.RetryAfter = retryAfter(resp.Header.Get("Retry-After"))
 		return nil, id, e
 	}
@@ -167,7 +188,9 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers m
 		return nil, id, e
 	}
 	if len(b) > MaxResponse {
-		return nil, id, ai.NewError(provider, "response_too_large", nil)
+		e := ai.NewError(provider, "response_too_large", nil)
+		e.RequestID = id
+		return nil, id, e
 	}
 	return b, id, nil
 }

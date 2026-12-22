@@ -26,7 +26,7 @@ func DataURL(img ai.Image) string {
 // validateConversation checks messages, tools, tool choice and reasoning before any network activity.
 func validateConversation(r ai.Request, provider string) error {
 	bad := func() error { return ai.NewError(provider, "invalid_request", nil) }
-	if r.Prompt != "" && len(r.Messages) > 0 {
+	if (r.Prompt != "") == (len(r.Messages) > 0) {
 		return bad()
 	}
 	calls := map[string]bool{}
@@ -92,7 +92,7 @@ func validateConversation(r ai.Request, provider string) error {
 	}
 	if rs := r.Reasoning; rs != nil {
 		switch rs.Effort {
-		case "", ai.EffortNone, ai.EffortMinimal, ai.EffortLow, ai.EffortMedium, ai.EffortHigh, ai.EffortXHigh:
+		case "", ai.EffortNone, ai.EffortMinimal, ai.EffortLow, ai.EffortMedium, ai.EffortHigh, ai.EffortXHigh, ai.EffortMax:
 		default:
 			return ai.NewError(provider, "invalid_options", nil)
 		}
