@@ -73,6 +73,7 @@ func badList(provider, id string) *ai.Error {
 type Limit struct{ Tokens *int }
 
 func (l *Limit) UnmarshalJSON(b []byte) error {
+	l.Tokens = nil // a repeated key decodes into the same value
 	var f float64
 	if json.Unmarshal(b, &f) == nil && f >= 1 && f <= math.MaxInt32 && f == math.Trunc(f) {
 		n := int(f)
@@ -86,6 +87,7 @@ func (l *Limit) UnmarshalJSON(b []byte) error {
 type Date struct{ Time time.Time }
 
 func (d *Date) UnmarshalJSON(b []byte) error {
+	d.Time = time.Time{}
 	var seconds int64
 	var text string
 	var t time.Time
@@ -107,6 +109,7 @@ func (d *Date) UnmarshalJSON(b []byte) error {
 type Text string
 
 func (t *Text) UnmarshalJSON(b []byte) error {
+	*t = ""
 	var s string
 	if json.Unmarshal(b, &s) == nil {
 		*t = Text(s)
@@ -118,6 +121,7 @@ func (t *Text) UnmarshalJSON(b []byte) error {
 type Texts []string
 
 func (t *Texts) UnmarshalJSON(b []byte) error {
+	*t = nil
 	var items []Text
 	if json.Unmarshal(b, &items) == nil {
 		for _, s := range items {

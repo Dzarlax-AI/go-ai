@@ -51,3 +51,20 @@ func TestTexts(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+// A repeated key decodes into the same value, so nothing of the first may remain.
+func TestRepeatedOptionalFields(t *testing.T) {
+	var v struct {
+		L Limit
+		D Date
+		T Text
+		A Texts
+	}
+	in := `{"l":1,"l":null,"d":1792627200,"d":"soon","t":"x","t":5,"a":["p"],"a":["q"]}`
+	if err := json.Unmarshal([]byte(in), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.L.Tokens != nil || !v.D.Time.IsZero() || v.T != "" || !slices.Equal(v.A, Texts{"q"}) {
+		t.Errorf("%+v", v)
+	}
+}

@@ -7,8 +7,9 @@ import (
 
 // ModelLister is implemented by providers that report which models are available.
 type ModelLister interface {
-	// ListModels performs one request and returns one page. Nothing is filtered: a listed model may not work with this
-	// library, and a model that is not listed may still be available.
+	// ListModels performs one request and returns one page. The list is the provider's own, except that OpenRouter is asked
+	// only for models with text, embedding or decision output. A listed model may not work with this library, and a model
+	// that is not listed may still be available.
 	ListModels(ctx context.Context, r ModelsRequest) (ModelsResponse, error)
 }
 

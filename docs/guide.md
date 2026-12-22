@@ -308,7 +308,7 @@ for r := (ai.ModelsRequest{}); ; {
 ```
 
 - **Only `ID` is always set.** The other fields hold what the provider reports and are otherwise nil, zero or empty. [What each provider reports](providers.md#model-lists)
-- **A listed model may not work with this library.** OpenAI, for example, also lists image and speech models and does not mark them.
+- **A listed model may not work with this library.** OpenAI, for example, also lists image and speech models and does not mark them. Only OpenRouter is asked for a selection: models with text, embedding or decision output.
 - **A missing model may still work.** TypeSafe lists only aliases, not versions. The only certain test is a request; an unknown model is usually the error code `not_found`.
 - The list says nothing about tools, reasoning efforts or input types. For those, see the [catalog](#model-catalog).
 
