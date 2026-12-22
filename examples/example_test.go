@@ -50,6 +50,22 @@ func Example_structuredJSON() {
 	// Output: Hello!
 }
 
+// Example_streaming shows text as it arrives; only the returned response is final.
+func Example_streaming() {
+	c := client("data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hel\"}\n\n" +
+		"data: {\"type\":\"response.output_text.delta\",\"delta\":\"lo!\"}\n\n" +
+		"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"Hello!\"}]}]}}\n\n")
+	response, err := c.Stream(context.Background(), ai.Request{Model: "example-model", Prompt: "Say hello."}, func(e ai.Event) error {
+		fmt.Printf("%s|", e.Text)
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(response.Text)
+	// Output: Hel|lo!|Hello!
+}
+
 // Example_toolLoop shows a caller-driven tool loop: the library performs one request per call and never runs tools.
 func Example_toolLoop() {
 	responses := []string{

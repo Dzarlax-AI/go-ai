@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (v0.6.0)
+
+### Added
+
+- Streaming: every provider implements `ai.Streamer`. `Stream` reports text and tool calls while they arrive and returns the same `Response` as `Generate`.
+- Error kind `stream_interrupted` (retryable) for a stream that ends too early.
+- `aitest`: `Provider.Stream`, `Chunks` and `Interrupt`.
+
+### Fixed
+
+- A Responses API failure that names a request, authentication or rate-limit error type gets the matching HTTP status instead of counting as a retryable server failure.
+- An error body that arrives with HTTP status 200 is an `http` error for Claude, Gemini, OpenAI and xAI too, instead of an incomplete or invalid response.
+
 ## Unreleased (v0.5.0)
 
 ### Added

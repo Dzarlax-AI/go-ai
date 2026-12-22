@@ -20,9 +20,27 @@ const (
 
 type Client struct{ cfg ai.Config }
 
+var (
+	_ ai.Provider = (*Client)(nil)
+	_ ai.Streamer = (*Client)(nil)
+)
+
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
 
 func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
+	return c.generate(ctx, r, nil)
+}
+
+// Stream is Generate that also reports progress; see ai.Streamer.
+func (c *Client) Stream(ctx context.Context, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	if on == nil {
+		on = func(ai.Event) error { return nil }
+	}
+	return c.generate(ctx, r, on)
+}
+
+// generate performs one request. It streams if on is not nil.
+func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.Validate(c.cfg, r, name); err != nil {
 		return out, err
@@ -128,12 +146,24 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		endpoint = "https://api.anthropic.com/v1"
 	}
 	headers := map[string]string{"x-api-key": c.cfg.APIKey, "anthropic-version": version}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/messages", headers, body, "request-id")
+	endpoint += "/messages"
+	var b []byte
+	var id string
+	if on == nil {
+		b, id, err = transport.Do(ctx, c.cfg, name, endpoint, headers, body, "request-id")
+	} else {
+		body["stream"] = true
+		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint, headers, body, &assembler{on: on}, "request-id")
+	}
 	out.RequestID = id
 	if err != nil {
 		return out, err
 	}
 	var v struct {
+		Type  string `json:"type"`
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
 		ID         string            `json:"id"`
 		Model      string            `json:"model"`
 		StopReason string            `json:"stop_reason"`
@@ -150,6 +180,9 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if v.Type == "error" {
+		return out, bodyError(v.Error.Type, out.RequestID, b)
 	}
 	if out.RequestID == "" {
 		out.RequestID = transport.SafeID(v.ID)

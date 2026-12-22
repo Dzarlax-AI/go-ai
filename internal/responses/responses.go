@@ -33,6 +33,18 @@ type API struct {
 
 // Generate performs one request.
 func (api API) Generate(ctx context.Context, cfg ai.Config, r ai.Request) (ai.Response, error) {
+	return api.generate(ctx, cfg, r, nil)
+}
+
+// Stream is Generate that also reports progress; see ai.Streamer.
+func (api API) Stream(ctx context.Context, cfg ai.Config, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	if on == nil {
+		on = func(ai.Event) error { return nil }
+	}
+	return api.generate(ctx, cfg, r, on)
+}
+
+func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	name := api.Name
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.ValidateTuned(cfg, r, name); err != nil {
@@ -105,7 +117,16 @@ func (api API) Generate(ctx context.Context, cfg ai.Config, r ai.Request) (ai.Re
 	if endpoint == "" {
 		endpoint = api.BaseURL
 	}
-	b, id, err := transport.Do(ctx, cfg, name, endpoint+"/responses", map[string]string{"Authorization": "Bearer " + cfg.APIKey}, body, "x-request-id")
+	endpoint += "/responses"
+	headers := map[string]string{"Authorization": "Bearer " + cfg.APIKey}
+	var b []byte
+	var id string
+	if on == nil {
+		b, id, err = transport.Do(ctx, cfg, name, endpoint, headers, body, "x-request-id")
+	} else {
+		body["stream"] = true
+		b, id, err = transport.Stream(ctx, cfg, name, endpoint, headers, body, &assembler{provider: name, on: on}, "x-request-id")
+	}
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -133,13 +154,17 @@ func (api API) Generate(ctx context.Context, cfg ai.Config, r ai.Request) (ai.Re
 	if v.Usage != nil {
 		out.Usage = v.Usage.parse(api.SeparateReasoning)
 	}
+	if v.Status == "" && len(v.Error) > 0 && string(v.Error) != "null" {
+		return out, streamError(name, out.RequestID, b)
+	}
 	if v.Status == "failed" {
 		var failure struct {
 			Code string `json:"code"`
+			Type string `json:"type"`
 		}
 		_ = json.Unmarshal(v.Error, &failure)
 		detail, _ := json.Marshal(map[string]any{"error": v.Error})
-		return out, transport.StatusError(name, failedStatus(failure.Code), out.RequestID, detail)
+		return out, transport.StatusError(name, failedStatus(failure.Code, failure.Type), out.RequestID, detail)
 	}
 	text, calls, refusal, ok := parseOutput(v.Output)
 	if refusal {
@@ -218,17 +243,24 @@ func (u *usage) parse(separateReasoning bool) ai.Usage {
 	return out
 }
 
-// failedStatus maps the error code of a response with status "failed", which arrives with HTTP 200, to the HTTP
-// status the same failure has elsewhere. Unknown codes count as server failures.
-func failedStatus(code string) int {
+// failedStatus maps the error code and type of a failure that arrives with HTTP 200 to the HTTP status the same
+// failure has elsewhere. Unknown ones count as server failures.
+func failedStatus(code, kind string) int {
 	switch code {
 	case "rate_limit_exceeded":
 		return 429
+	case "invalid_api_key", "api_key_invalid":
+		return 401
 	case "invalid_prompt", "context_length_exceeded", "content_policy_violation":
 		return 400
 	}
 	if strings.Contains(code, "image") {
 		return 400
+	}
+	for _, s := range []string{kind, code} {
+		if status := transport.TypeStatus(s); status != 0 {
+			return status
+		}
 	}
 	return 500
 }

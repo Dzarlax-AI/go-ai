@@ -24,7 +24,7 @@ Priorities were set on 2026-12-05.
 | 5 | Explicit `unsupported` errors | v0.2 |
 | 6 | Scripted fake provider for consumers' tests | v0.2 |
 | **P1** | | |
-| 7 | Streaming | planned, v0.6 |
+| 7 | Streaming | v0.6 |
 | 8 | Claude Messages API | v0.2 |
 | 9 | OpenAI-compatible Chat Completions with a configurable base URL | OpenRouter in v0.2; a generic adapter is unscheduled |
 | 10 | Building a provider from configuration | unscheduled |
@@ -43,8 +43,8 @@ Priorities were set on 2026-12-05.
 | Version | Scope |
 |---|---|
 | v0.5 | Corrections for current models and the xAI (Grok) provider: [plan](ai-plans/2026-12-22-go-ai-v0.5.md) |
-| v0.6 | Streaming for every generation provider |
-| v0.7 | A separate `Decider` contract for models that return probabilities instead of text: TypeSafe Jev and OpenAI Decisions |
+| v0.6 | Streaming for every generation provider: [plan for v0.6–v0.9](ai-plans/2026-12-22-go-ai-v0.6-v0.9.md) |
+| v0.7 | A separate `Decider` contract for models that return probabilities instead of text: TypeSafe Jev and the Decisions APIs of OpenAI, Gemini and OpenRouter |
 | v0.8 | More input: PDF and other files, audio, video, images in tool results |
 | v0.9 | Provider-side tools with citations, a model capability catalog, embeddings |
 

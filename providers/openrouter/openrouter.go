@@ -15,6 +15,11 @@ const name = "openrouter"
 
 type Client struct{ cfg ai.Config }
 
+var (
+	_ ai.Provider = (*Client)(nil)
+	_ ai.Streamer = (*Client)(nil)
+)
+
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
 
 // cachesOnRequest reports whether the upstream caches prompts only where the request marks them.
@@ -70,6 +75,19 @@ func (e *apiError) status() int {
 }
 
 func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
+	return c.generate(ctx, r, nil)
+}
+
+// Stream is Generate that also reports progress; see ai.Streamer.
+func (c *Client) Stream(ctx context.Context, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	if on == nil {
+		on = func(ai.Event) error { return nil }
+	}
+	return c.generate(ctx, r, on)
+}
+
+// generate performs one request. It streams if on is not nil.
+func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.ValidateRouted(c.cfg, r, name); err != nil {
 		return out, err
@@ -146,7 +164,16 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if endpoint == "" {
 		endpoint = "https://openrouter.ai/api/v1"
 	}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/chat/completions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, body, "x-generation-id", "x-request-id")
+	endpoint += "/chat/completions"
+	headers := map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}
+	var b []byte
+	var id string
+	if on == nil {
+		b, id, err = transport.Do(ctx, c.cfg, name, endpoint, headers, body, "x-generation-id", "x-request-id")
+	} else {
+		body["stream"] = true
+		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint, headers, body, &assembler{on: on}, "x-generation-id", "x-request-id")
+	}
 	out.RequestID = id
 	if err != nil {
 		return out, err

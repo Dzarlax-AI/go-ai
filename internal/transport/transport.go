@@ -132,9 +132,9 @@ func retryAfter(v string) time.Duration {
 	return 0
 }
 
-// Do performs one POST attempt. headers are set on the request; the first idHeaders response header present is the
-// request ID.
-func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, idHeaders ...string) ([]byte, string, error) {
+// open sends one POST attempt and returns a 200 response, whose body the caller closes. headers are set on the request; the first
+// idHeaders response header present is the request ID.
+func open(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, idHeaders []string) (*http.Response, string, error) {
 	b, err := json.Marshal(body)
 	if err != nil || len(b) > MaxRequest {
 		return nil, "", ai.NewError(provider, "request_too_large_or_invalid", nil)
@@ -157,7 +157,6 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers m
 	if err != nil {
 		return nil, "", contextError(provider, err)
 	}
-	defer resp.Body.Close()
 	id := ""
 	for _, h := range idHeaders {
 		if id = SafeID(resp.Header.Get(h)); id != "" {
@@ -165,13 +164,28 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers m
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
 		// The body only refines the error code, so a failed read is not an error of its own.
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 		e := StatusError(provider, resp.StatusCode, id, detail)
 		e.RetryAfter = retryAfter(resp.Header.Get("Retry-After"))
 		return nil, id, e
 	}
-	b, err = io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
+	return resp, id, nil
+}
+
+// Do performs one POST attempt and returns the whole response body and the request ID; see open.
+func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, idHeaders ...string) ([]byte, string, error) {
+	resp, id, err := open(ctx, cfg, provider, endpoint, headers, body, idHeaders)
+	if err != nil {
+		return nil, id, err
+	}
+	defer resp.Body.Close()
+	return readBody(ctx, provider, id, resp.Body)
+}
+
+func readBody(ctx context.Context, provider, id string, r io.Reader) ([]byte, string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, MaxResponse+1))
 	if err != nil {
 		if ctx.Err() != nil {
 			e := contextError(provider, ctx.Err())
@@ -193,4 +207,29 @@ func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers m
 		return nil, id, e
 	}
 	return b, id, nil
+}
+
+// TypeStatus returns the HTTP status that an error type of OpenAI or Claude stands for, or 0 if it is unknown.
+func TypeStatus(kind string) int {
+	switch kind {
+	case "invalid_request_error":
+		return 400
+	case "authentication_error":
+		return 401
+	case "billing_error":
+		return 402
+	case "permission_error":
+		return 403
+	case "not_found_error":
+		return 404
+	case "request_too_large":
+		return 413
+	case "rate_limit_error":
+		return 429
+	case "timeout_error":
+		return 504
+	case "overloaded_error":
+		return 529
+	}
+	return 0
 }
