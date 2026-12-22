@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/Dzarlax-AI/go-ai"
@@ -25,7 +26,10 @@ type Provider struct {
 	nextID   int
 }
 
-var _ ai.Provider = (*Provider)(nil)
+var (
+	_ ai.Provider = (*Provider)(nil)
+	_ ai.Streamer = (*Provider)(nil)
+)
 
 // New returns a Provider that plays steps in call order.
 func New(steps ...Step) *Provider {
@@ -60,6 +64,36 @@ func (p *Provider) Generate(ctx context.Context, r ai.Request) (ai.Response, err
 		return resp, err
 	}
 	return p.applyDefaults(resp, r), nil
+}
+
+// piecesKey is the context key under which Stream collects the pieces a step wants to send.
+type piecesKey struct{}
+
+// Stream plays the next step like Generate and reports its text and tool calls as events. The text arrives in one
+// piece unless the step is Chunks or Interrupt.
+func (p *Provider) Stream(ctx context.Context, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	if on == nil {
+		on = func(ai.Event) error { return nil }
+	}
+	var pieces []string
+	resp, err := p.Generate(context.WithValue(ctx, piecesKey{}, &pieces), r)
+	if err == nil && pieces == nil && resp.Text != "" {
+		pieces = []string{resp.Text}
+	}
+	for _, text := range pieces {
+		if e := on(ai.Event{Type: ai.EventText, Text: text}); e != nil {
+			return ai.Response{Provider: resp.Provider}, e
+		}
+	}
+	if err != nil {
+		return resp, err
+	}
+	for _, c := range copyCalls(resp.ToolCalls) {
+		if e := on(ai.Event{Type: ai.EventToolCall, ToolCall: &c}); e != nil {
+			return ai.Response{Provider: resp.Provider}, e
+		}
+	}
+	return resp, nil
 }
 
 // Requests returns deep copies of every request received, in order.
@@ -160,6 +194,28 @@ func Calls(calls ...ai.ToolCall) Step {
 // Respond returns resp, with the package defaults applied.
 func Respond(resp ai.Response) Step {
 	return func(context.Context, ai.Request) (ai.Response, error) { return resp, nil }
+}
+
+// Chunks is Reply with a text that Stream reports in the given pieces.
+func Chunks(pieces ...string) Step {
+	return func(ctx context.Context, _ ai.Request) (ai.Response, error) {
+		sendPieces(ctx, pieces)
+		return ai.Response{Text: strings.Join(pieces, ""), FinishReason: "stop"}, nil
+	}
+}
+
+// Interrupt returns err after Stream has reported the given pieces of text.
+func Interrupt(err error, pieces ...string) Step {
+	return func(ctx context.Context, _ ai.Request) (ai.Response, error) {
+		sendPieces(ctx, pieces)
+		return ai.Response{}, err
+	}
+}
+
+func sendPieces(ctx context.Context, pieces []string) {
+	if p, ok := ctx.Value(piecesKey{}).(*[]string); ok {
+		*p = append([]string{}, pieces...)
+	}
 }
 
 // Fail returns err.

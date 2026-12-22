@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"sort"
 	"strings"
@@ -23,9 +22,27 @@ const localPrefix = "local_"
 
 type Client struct{ cfg ai.Config }
 
+var (
+	_ ai.Provider = (*Client)(nil)
+	_ ai.Streamer = (*Client)(nil)
+)
+
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
 
 func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
+	return c.generate(ctx, r, nil)
+}
+
+// Stream is Generate that also reports progress; see ai.Streamer.
+func (c *Client) Stream(ctx context.Context, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	if on == nil {
+		on = func(ai.Event) error { return nil }
+	}
+	return c.generate(ctx, r, on)
+}
+
+// generate performs one request. It streams if on is not nil.
+func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.Validate(c.cfg, r, name); err != nil {
 		return out, err
@@ -104,8 +121,16 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	if endpoint == "" {
 		endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
 	}
-	endpoint += "/" + url.PathEscape(r.Model) + ":generateContent"
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint, map[string]string{"x-goog-api-key": c.cfg.APIKey}, body, "x-request-id")
+	endpoint += "/" + url.PathEscape(r.Model)
+	headers := map[string]string{"x-goog-api-key": c.cfg.APIKey}
+	batch := newBatch()
+	var b []byte
+	var id string
+	if on == nil {
+		b, id, err = transport.Do(ctx, c.cfg, name, endpoint+":generateContent", headers, body, "x-request-id")
+	} else {
+		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint+":streamGenerateContent?alt=sse", headers, body, &assembler{on: on, batch: batch}, "x-request-id")
+	}
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -170,7 +195,6 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 	candidate := v.Candidates[0]
 	out.FinishReason = candidate.FinishReason
 	parts := stripThoughts(candidate.Content.Parts)
-	batch := newBatch()
 	text, calls, ok := parseParts(parts, batch)
 	switch candidate.FinishReason {
 	case "STOP":
@@ -272,7 +296,7 @@ func parseParts(parts []map[string]json.RawMessage, batch string) (text string, 
 			}
 			id := fc.ID
 			if id == "" {
-				id = fmt.Sprintf("%s%s_%d", localPrefix, batch, len(calls))
+				id = localID(batch, len(calls))
 			}
 			calls = append(calls, ai.ToolCall{ID: id, Name: fc.Name, Arguments: args})
 			continue

@@ -33,6 +33,18 @@ type API struct {
 
 // Generate performs one request.
 func (api API) Generate(ctx context.Context, cfg ai.Config, r ai.Request) (ai.Response, error) {
+	return api.generate(ctx, cfg, r, nil)
+}
+
+// Stream is Generate that also reports progress; see ai.Streamer.
+func (api API) Stream(ctx context.Context, cfg ai.Config, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	if on == nil {
+		on = func(ai.Event) error { return nil }
+	}
+	return api.generate(ctx, cfg, r, on)
+}
+
+func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on transport.Emitter) (ai.Response, error) {
 	name := api.Name
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.ValidateTuned(cfg, r, name); err != nil {
@@ -105,7 +117,16 @@ func (api API) Generate(ctx context.Context, cfg ai.Config, r ai.Request) (ai.Re
 	if endpoint == "" {
 		endpoint = api.BaseURL
 	}
-	b, id, err := transport.Do(ctx, cfg, name, endpoint+"/responses", map[string]string{"Authorization": "Bearer " + cfg.APIKey}, body, "x-request-id")
+	endpoint += "/responses"
+	headers := map[string]string{"Authorization": "Bearer " + cfg.APIKey}
+	var b []byte
+	var id string
+	if on == nil {
+		b, id, err = transport.Do(ctx, cfg, name, endpoint, headers, body, "x-request-id")
+	} else {
+		body["stream"] = true
+		b, id, err = transport.Stream(ctx, cfg, name, endpoint, headers, body, &assembler{provider: name, on: on}, "x-request-id")
+	}
 	out.RequestID = id
 	if err != nil {
 		return out, err
@@ -224,7 +245,7 @@ func failedStatus(code string) int {
 	switch code {
 	case "rate_limit_exceeded":
 		return 429
-	case "invalid_prompt", "context_length_exceeded", "content_policy_violation":
+	case "invalid_prompt", "invalid_request_error", "context_length_exceeded", "content_policy_violation":
 		return 400
 	}
 	if strings.Contains(code, "image") {

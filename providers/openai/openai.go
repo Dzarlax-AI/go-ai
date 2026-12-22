@@ -20,8 +20,18 @@ var api = responses.API{
 
 type Client struct{ cfg ai.Config }
 
+var (
+	_ ai.Provider = (*Client)(nil)
+	_ ai.Streamer = (*Client)(nil)
+)
+
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
 
 func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error) {
 	return api.Generate(ctx, c.cfg, r)
+}
+
+// Stream is Generate that also reports progress; see ai.Streamer.
+func (c *Client) Stream(ctx context.Context, r ai.Request, on func(ai.Event) error) (ai.Response, error) {
+	return api.Stream(ctx, c.cfg, r, on)
 }

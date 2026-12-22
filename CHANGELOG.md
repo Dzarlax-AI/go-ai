@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (v0.6.0)
+
+### Added
+
+- Streaming: every provider implements `ai.Streamer`. `Stream` reports text and tool calls while they arrive and returns the same `Response` as `Generate`.
+- Error kind `stream_interrupted` (retryable) for a stream that ends too early.
+- `aitest`: `Provider.Stream`, `Chunks` and `Interrupt`.
+
+### Fixed
+
+- A Responses API failure with the code `invalid_request_error` counts as HTTP 400, not as a retryable server failure.
+
 ## Unreleased (v0.5.0)
 
 ### Added

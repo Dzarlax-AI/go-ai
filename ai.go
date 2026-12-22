@@ -13,6 +13,34 @@ type Provider interface {
 	Generate(context.Context, Request) (Response, error)
 }
 
+// Streamer is implemented by providers that can report an answer while it is being generated.
+type Streamer interface {
+	// Stream is Generate that also calls on for each Event, in order and from the calling goroutine. It returns the
+	// same Response and errors as Generate. An error from on stops the stream and is returned unchanged.
+	//
+	// Events are provisional: after some text the answer can still end in a refusal, an error or an incomplete
+	// response. Only the returned Response is final, so run tool calls after Stream returns. A stream that breaks off
+	// returns an Error of kind "stream_interrupted".
+	Stream(ctx context.Context, r Request, on func(Event) error) (Response, error)
+}
+
+// EventType is the kind of an Event.
+type EventType string
+
+const (
+	// EventText carries the next piece of answer text.
+	EventText EventType = "text"
+	// EventToolCall carries one complete tool call.
+	EventToolCall EventType = "tool_call"
+)
+
+// Event reports progress of a streamed answer. Reasoning is never reported.
+type Event struct {
+	Type     EventType
+	Text     string
+	ToolCall *ToolCall
+}
+
 // Request describes one generation. Prompt is shorthand for a single user message and cannot be combined with Messages.
 type Request struct {
 	Purpose, Model, Prompt string

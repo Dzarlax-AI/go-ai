@@ -30,6 +30,23 @@ Claude binds each reasoning block to the instructions, tools and messages before
 
 Claude with `BudgetTokens` (older models) and forced tool choice is unsupported: manual extended thinking accepts only `auto` or `none`.
 
+## Streaming
+
+Every provider also implements `ai.Streamer`. `Stream` takes a callback for progress and returns the same response and errors as `Generate`:
+
+```go
+resp, err := provider.Stream(ctx, req, func(e ai.Event) error {
+	if e.Type == ai.EventText {
+		fmt.Print(e.Text)
+	}
+	return nil
+})
+```
+
+Events are the next piece of answer text or one complete tool call; reasoning is never reported. They are provisional: after some text the answer can still end in a refusal, an error or an incomplete response, so replace or withdraw what you have shown if `Stream` returns something else, and run tool calls only after it returns. An error from the callback stops the stream and is returned unchanged.
+
+A stream that breaks off returns an error of kind `stream_interrupted`, which is retryable; the partial text is not returned as a response. The default client's 10-minute timeout covers the whole stream. One event is limited to 4 MiB, the raw stream to 64 MiB and the assembled response to 2 MiB.
+
 ## Tools
 
 `Tools` declares functions with a name (`[A-Za-z0-9_-]`, up to 64 characters, unique), optional description and a JSON Schema object for parameters. `ToolChoice` is `auto`, `none`, `required` or a named tool; the zero value keeps the provider default. Responses can contain several `ToolCalls`; arguments are JSON objects. Gemini may return calls without IDs: the library assigns IDs unique across responses (prefixed `local_`) and does not send them back to Gemini. The library never runs tools or loops: the caller executes calls, appends `Response.Message` and one tool message per call, and calls `Generate` again.
@@ -96,7 +113,7 @@ Usage values are pointers: nil means the count is unknown. Cached input and cach
 
 ## Testing consumers
 
-Package `aitest` is a scripted fake `ai.Provider`: `aitest.New(aitest.Reply("hi"), aitest.Calls(...), aitest.Fail(err), aitest.Func(fn))` plays steps in order, records deep copies of requests (`Requests()`), reports unused steps (`Remaining()`), fills `Response.Message` like real providers, and returns `unexpected_call` when the script is exhausted.
+Package `aitest` is a scripted fake `ai.Provider`: `aitest.New(aitest.Reply("hi"), aitest.Calls(...), aitest.Fail(err), aitest.Func(fn))` plays steps in order. `Stream` reports a reply in one piece, `aitest.Chunks("a", "b")` in the given pieces, and `aitest.Interrupt(err, "a")` fails after some text. The fake records deep copies of requests (`Requests()`), reports unused steps (`Remaining()`), fills `Response.Message` like real providers, and returns `unexpected_call` when the script is exhausted.
 
 See the [roadmap](docs/roadmap.md) for planned work.
 
