@@ -111,6 +111,12 @@ func (a *assembler) add(p part) error {
 		return a.on.Text(s)
 	}
 	a.closeText()
+	// Events must show the same argument bytes as the response, which is encoded again.
+	for k, v := range p {
+		if b, err := transport.Marshal(v); err == nil {
+			p[k] = b
+		}
+	}
 	a.parts = append(a.parts, p)
 	text, calls, _ := parseParts([]part{p}, a.batch)
 	if err := a.on.Text(text); err != nil {
@@ -131,7 +137,7 @@ func (a *assembler) add(p part) error {
 
 func (a *assembler) closeText() {
 	if a.open {
-		b, _ := json.Marshal(a.text.String())
+		b, _ := transport.Marshal(a.text.String())
 		a.parts[len(a.parts)-1]["text"] = b
 		a.text.Reset()
 		a.open = false
@@ -145,13 +151,13 @@ func (a *assembler) Body() ([]byte, bool) {
 	}
 	a.closeText()
 	if a.finish != "" {
-		c, err := json.Marshal([]any{map[string]any{"finishReason": a.finish, "content": map[string]any{"role": "model", "parts": a.parts}}})
+		c, err := transport.Marshal([]any{map[string]any{"finishReason": a.finish, "content": map[string]any{"role": "model", "parts": a.parts}}})
 		if err != nil {
 			return nil, false
 		}
 		a.top["candidates"] = c
 	}
-	b, err := json.Marshal(a.top)
+	b, err := transport.Marshal(a.top)
 	return b, err == nil
 }
 

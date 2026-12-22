@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 
 	ai "github.com/Dzarlax-AI/go-ai"
 )
@@ -69,15 +70,19 @@ func Stream(ctx context.Context, cfg ai.Config, provider, endpoint string, heade
 	if err != nil {
 		return nil, id, err
 	}
-	defer resp.Close()
-	b, err := readStream(ctx, provider, resp, a)
+	defer resp.Body.Close()
+	// A failure can arrive as an ordinary JSON body instead of a stream; the caller parses it like any other answer.
+	if kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); kind == "application/json" {
+		return readBody(ctx, provider, id, resp.Body)
+	}
+	b, err := readStream(ctx, provider, resp.Body, a)
 	if err != nil {
 		var cb callbackError
 		if errors.As(err, &cb) {
 			return nil, id, cb.err
 		}
 		var e *ai.Error
-		if errors.As(err, &e) && e.RequestID == "" {
+		if errors.As(err, &e) && id != "" {
 			e.RequestID = id
 		}
 		return nil, id, err

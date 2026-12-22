@@ -98,10 +98,7 @@ func (a *assembler) streamError(data []byte) error {
 	if code == "" {
 		code, _ = e.Code.(string)
 	}
-	if code == "" {
-		code = e.Error.Type
-	}
-	status := failedStatus(code)
+	status := failedStatus(code, e.Error.Type)
 	if n, ok := e.Status.(float64); ok && n >= 400 && n <= 599 {
 		status = int(n)
 	}

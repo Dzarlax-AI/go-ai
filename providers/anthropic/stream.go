@@ -17,7 +17,7 @@ func (o object) str(key string) string {
 }
 
 func (o object) set(key string, v any) {
-	if b, err := json.Marshal(v); err == nil {
+	if b, err := transport.Marshal(v); err == nil {
 		o[key] = b
 	}
 }
@@ -132,17 +132,7 @@ func (a *assembler) Event(data []byte) (bool, error) {
 		if b.fields.str("type") != "tool_use" {
 			return false, nil
 		}
-		raw, err := json.Marshal(b.build())
-		if err != nil {
-			return invalid()
-		}
-		if _, calls, ok := parseContent([]json.RawMessage{raw}); ok {
-			for _, c := range calls {
-				if err := a.on.Call(c); err != nil {
-					return false, err
-				}
-			}
-		}
+		return false, a.reportCall(b)
 	case "message_delta":
 		if a.message == nil {
 			return invalid()
@@ -153,11 +143,38 @@ func (a *assembler) Event(data []byte) (bool, error) {
 		a.mergeUsage(e.Usage)
 	case "message_stop":
 		a.stopped = a.message != nil
+		// Claude can leave a tool block open. The stop reason decides whether its call is finished.
+		if a.stopped && a.message.str("stop_reason") == "tool_use" {
+			for _, b := range a.blocks {
+				if !b.closed && b.fields.str("type") == "tool_use" {
+					return true, a.reportCall(b)
+				}
+			}
+		}
 		return true, nil
 	case "error":
-		return false, transport.StatusError(name, errorStatus(e.Error.Type), "", data)
+		status := transport.TypeStatus(e.Error.Type)
+		if status == 0 {
+			status = 500
+		}
+		return false, transport.StatusError(name, status, "", data)
 	}
 	return false, nil
+}
+
+// reportCall reports a tool call unless its input is malformed.
+func (a *assembler) reportCall(b *block) error {
+	raw, err := transport.Marshal(b.build())
+	if err != nil {
+		return ai.NewError(name, "invalid_response", nil)
+	}
+	_, calls, _ := parseContent([]json.RawMessage{raw})
+	for _, c := range calls {
+		if err := a.on.Call(c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // mergeUsage takes newer counts. They are cumulative, and later events repeat only some of them.
@@ -179,31 +196,6 @@ func (a *assembler) Body() ([]byte, bool) {
 	}
 	a.message.set("content", content)
 	a.message.set("usage", a.usage)
-	b, err := json.Marshal(a.message)
+	b, err := transport.Marshal(a.message)
 	return b, err == nil
-}
-
-// errorStatus returns the HTTP status that an error type has outside a stream.
-func errorStatus(kind string) int {
-	switch kind {
-	case "invalid_request_error":
-		return 400
-	case "authentication_error":
-		return 401
-	case "billing_error":
-		return 402
-	case "permission_error":
-		return 403
-	case "not_found_error":
-		return 404
-	case "request_too_large":
-		return 413
-	case "rate_limit_error":
-		return 429
-	case "timeout_error":
-		return 504
-	case "overloaded_error":
-		return 529
-	}
-	return 500
 }

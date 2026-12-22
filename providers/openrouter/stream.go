@@ -18,7 +18,6 @@ type callDelta struct {
 }
 
 type partialCall struct {
-	index    int
 	id, name string
 	args     strings.Builder
 }
@@ -49,7 +48,7 @@ func (d *detail) add(fields map[string]json.RawMessage) {
 
 func (d *detail) build() map[string]json.RawMessage {
 	for k, s := range d.text {
-		d.fields[k], _ = json.Marshal(s.String())
+		d.fields[k], _ = transport.Marshal(s.String())
 	}
 	return d.fields
 }
@@ -61,7 +60,9 @@ type assembler struct {
 	content     strings.Builder
 	refusal     strings.Builder
 	calls       []*partialCall
+	callIndex   map[int]*partialCall
 	details     []*detail
+	detailIndex map[string]*detail // readable entries by type and index
 	annotations []json.RawMessage
 	finish      string
 	choiceError json.RawMessage
@@ -98,7 +99,7 @@ func (a *assembler) Event(data []byte) (bool, error) {
 		a.id = chunk.ID
 	}
 	if chunk.Error != nil {
-		return false, transport.StatusError(name, chunk.Error.status(), "", data)
+		return false, transport.StatusError(name, chunk.Error.status(), transport.SafeID(a.id), data)
 	}
 	if chunk.Model != "" {
 		a.model = chunk.Model
@@ -128,6 +129,8 @@ func (a *assembler) Event(data []byte) (bool, error) {
 	}
 	if present(c.Error) {
 		a.choiceError = c.Error
+		a.done = true
+		return true, nil
 	}
 	if c.FinishReason != nil && *c.FinishReason != "" && a.finish == "" {
 		a.finish = *c.FinishReason
@@ -144,20 +147,19 @@ func present(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != "
 func (a *assembler) addCall(d callDelta) {
 	var call *partialCall
 	if d.Index != nil {
-		for _, c := range a.calls {
-			if c.index == *d.Index {
-				call = c
-			}
-		}
+		call = a.callIndex[*d.Index]
 	} else if d.ID == "" && len(a.calls) > 0 {
 		call = a.calls[len(a.calls)-1]
 	}
 	if call == nil {
-		call = &partialCall{index: len(a.calls)}
-		if d.Index != nil {
-			call.index = *d.Index
-		}
+		call = &partialCall{}
 		a.calls = append(a.calls, call)
+		if d.Index != nil {
+			if a.callIndex == nil {
+				a.callIndex = map[int]*partialCall{}
+			}
+			a.callIndex[*d.Index] = call
+		}
 	}
 	if call.id == "" {
 		call.id = d.ID
@@ -169,24 +171,26 @@ func (a *assembler) addCall(d callDelta) {
 }
 
 // addDetail merges the fragments of one readable reasoning entry: the text comes in pieces and the signature last.
-// Encrypted entries are kept as they come.
+// Entries are told apart by type and index. Encrypted entries are kept as they come.
 func (a *assembler) addDetail(d map[string]json.RawMessage) {
 	kind := field(d, "type")
-	readable := kind == "reasoning.text" || kind == "reasoning.summary"
-	if n := len(a.details); n > 0 && readable {
-		last := a.details[n-1]
-		if field(last.fields, "type") == kind && string(last.fields["index"]) == string(d["index"]) {
-			last.add(d)
-			return
-		}
-	}
-	if !readable {
+	if kind != "reasoning.text" && kind != "reasoning.summary" {
 		a.details = append(a.details, &detail{fields: d})
+		delete(a.detailIndex, "reasoning.text") // without an index, the next fragment starts a new entry
+		delete(a.detailIndex, "reasoning.summary")
 		return
 	}
-	entry := &detail{fields: map[string]json.RawMessage{}}
+	key := kind + string(d["index"])
+	entry := a.detailIndex[key]
+	if entry == nil {
+		entry = &detail{fields: map[string]json.RawMessage{}}
+		a.details = append(a.details, entry)
+		if a.detailIndex == nil {
+			a.detailIndex = map[string]*detail{}
+		}
+		a.detailIndex[key] = entry
+	}
 	entry.add(d)
-	a.details = append(a.details, entry)
 }
 
 func field(m map[string]json.RawMessage, key string) string {
@@ -224,7 +228,7 @@ func (a *assembler) message() map[string]any {
 }
 
 func (a *assembler) reportCalls() error {
-	raw, err := json.Marshal(a.message())
+	raw, err := transport.Marshal(a.message())
 	if err != nil {
 		return ai.NewError(name, "invalid_response", nil)
 	}
@@ -249,6 +253,6 @@ func (a *assembler) Body() ([]byte, bool) {
 	if a.usage != nil {
 		v["usage"] = a.usage
 	}
-	b, err := json.Marshal(v)
+	b, err := transport.Marshal(v)
 	return b, err == nil
 }

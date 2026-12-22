@@ -157,10 +157,11 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 	if v.Status == "failed" {
 		var failure struct {
 			Code string `json:"code"`
+			Type string `json:"type"`
 		}
 		_ = json.Unmarshal(v.Error, &failure)
 		detail, _ := json.Marshal(map[string]any{"error": v.Error})
-		return out, transport.StatusError(name, failedStatus(failure.Code), out.RequestID, detail)
+		return out, transport.StatusError(name, failedStatus(failure.Code, failure.Type), out.RequestID, detail)
 	}
 	text, calls, refusal, ok := parseOutput(v.Output)
 	if refusal {
@@ -239,17 +240,22 @@ func (u *usage) parse(separateReasoning bool) ai.Usage {
 	return out
 }
 
-// failedStatus maps the error code of a response with status "failed", which arrives with HTTP 200, to the HTTP
-// status the same failure has elsewhere. Unknown codes count as server failures.
-func failedStatus(code string) int {
+// failedStatus maps the error code and type of a failure that arrives with HTTP 200 to the HTTP status the same
+// failure has elsewhere. Unknown ones count as server failures.
+func failedStatus(code, kind string) int {
 	switch code {
 	case "rate_limit_exceeded":
 		return 429
-	case "invalid_prompt", "invalid_request_error", "context_length_exceeded", "content_policy_violation":
+	case "invalid_prompt", "context_length_exceeded", "content_policy_violation":
 		return 400
 	}
 	if strings.Contains(code, "image") {
 		return 400
+	}
+	for _, s := range []string{kind, code} {
+		if status := transport.TypeStatus(s); status != 0 {
+			return status
+		}
 	}
 	return 500
 }

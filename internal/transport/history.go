@@ -23,18 +23,19 @@ func WrapState(provider string, data any) json.RawMessage { return WrapBoundStat
 // WrapBoundState is WrapState for data that is valid only after the request prefix that the fingerprint identifies.
 // The prefix sits next to the data, so versions that do not know it still read the data.
 func WrapBoundState(provider, prefix string, data any) json.RawMessage {
-	b, err := marshalRaw(data)
+	b, err := Marshal(data)
 	if err != nil {
 		return nil
 	}
-	out, err := marshalRaw(state{Provider: provider, Prefix: prefix, Data: b})
+	out, err := Marshal(state{Provider: provider, Prefix: prefix, Data: b})
 	if err != nil {
 		return nil
 	}
 	return out
 }
 
-func marshalRaw(v any) (json.RawMessage, error) {
+// Marshal encodes v without HTML escaping, so provider bytes such as tool arguments keep their form and size.
+func Marshal(v any) (json.RawMessage, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

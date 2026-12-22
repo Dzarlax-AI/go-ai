@@ -36,7 +36,7 @@ type answer struct {
 const responsesPlain = `{"id":"resp_1","status":"completed","model":"m-1","output":[
  {"type":"reasoning","id":"rs_1","encrypted_content":"enc","summary":[]},
  {"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"Héllo <b>","annotations":[]}]},
- {"type":"function_call","id":"fc_1","call_id":"c1","name":"look","arguments":"{\"q\":1}","status":"completed"}],
+ {"type":"function_call","id":"fc_1","call_id":"c1","name":"look","arguments":"{\"q\":\"<&\"}","status":"completed"}],
  "usage":{"input_tokens":10,"output_tokens":7,"total_tokens":17,"input_tokens_details":{"cached_tokens":2,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":3}}}`
 
 func compact(s string) string {
@@ -53,7 +53,7 @@ func answers() []answer {
 		`{"type":"response.output_text.delta","delta":"Héllo"}`,
 		`{"type":"response.output_text.delta","delta":" <b>"}`,
 		`{"type":"response.function_call_arguments.delta","delta":"{\"q\""}`,
-		`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"c1","name":"look","arguments":"{\"q\":1}","status":"completed"}}`,
+		`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"c1","name":"look","arguments":"{\"q\":\"<&\"}","status":"completed"}}`,
 		`{"type":"response.completed","response":` + compact(responsesPlain) + `}`,
 	}
 	incomplete := `{"id":"resp_1","status":"incomplete","model":"m-1","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"Hal"}]}],"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}`
@@ -67,7 +67,7 @@ func answers() []answer {
 		  {"type":"thinking","thinking":"hm","signature":"sig"},
 		  {"type":"redacted_thinking","data":"red"},
 		  {"type":"text","text":"Héllo <b>"},
-		  {"type":"tool_use","id":"c1","name":"look","input":{"q":1}},
+		  {"type":"tool_use","id":"c1","name":"look","input":{"q":"<&"}},
 		  {"type":"tool_use","id":"c2","name":"stop","input":{}}],
 		  "stop_reason":"tool_use","usage":{"input_tokens":10,"cache_read_input_tokens":4,"cache_creation_input_tokens":1,"output_tokens":7,"output_tokens_details":{"thinking_tokens":3}}}`, []string{
 			`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"m-1","content":[],"stop_reason":null,"usage":{"input_tokens":10,"cache_read_input_tokens":4,"cache_creation_input_tokens":1,"output_tokens":1}}}`,
@@ -86,7 +86,7 @@ func answers() []answer {
 			`{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"c1","name":"look","input":{}}}`,
 			`{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":""}}`,
 			`{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"q\""}}`,
-			`{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":":1}"}}`,
+			`{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":":\"<&\"}"}}`,
 			`{"type":"content_block_stop","index":3}`,
 			`{"type":"content_block_start","index":4,"content_block":{"type":"tool_use","id":"c2","name":"stop","input":{}}}`,
 			`{"type":"content_block_stop","index":4}`,
@@ -102,31 +102,39 @@ func answers() []answer {
 			`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"q\""}}`,
 			`{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":2}}`,
 			`{"type":"message_stop"}`}},
+		{"anthropic", "open tool block", `{"id":"msg_1","role":"assistant","model":"m-1","content":[{"type":"tool_use","id":"c1","name":"look","input":{"q":"<&"}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":2}}`, []string{
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","model":"m-1","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c1","name":"look","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\"<&\"}"}}`,
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`}},
 		{"gemini", "complete", `{"modelVersion":"m-1","responseId":"r","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
 		  {"text":"secret thought","thought":true},
 		  {"text":"Héllo <b>"},
-		  {"functionCall":{"id":"c1","name":"look","args":{"q":1}},"thoughtSignature":"sig"},
+		  {"functionCall":{"id":"c1","name":"look","args":{"q":"<&"}},"thoughtSignature":"sig"},
 		  {"text":"","thoughtSignature":"sig2"}]}}],
 		  "usageMetadata":{"promptTokenCount":10,"cachedContentTokenCount":2,"candidatesTokenCount":4,"thoughtsTokenCount":3,"totalTokenCount":17}}`, []string{
 			`{"modelVersion":"m-1","responseId":"r","candidates":[{"content":{"role":"model","parts":[{"text":"secret","thought":true}]}}],"usageMetadata":{"promptTokenCount":10,"totalTokenCount":10}}`,
 			`{"modelVersion":"m-1","candidates":[{"content":{"parts":[{"text":" thought","thought":true}]}}]}`,
 			`{"modelVersion":"m-1","candidates":[{"content":{"parts":[{"text":"Héllo"}]}}]}`,
-			`{"modelVersion":"m-1","candidates":[{"content":{"parts":[{"text":" <b>"},{"functionCall":{"id":"c1","name":"look","args":{"q":1}},"thoughtSignature":"sig"}]}}]}`,
+			`{"modelVersion":"m-1","candidates":[{"content":{"parts":[{"text":" <b>"},{"functionCall":{"id":"c1","name":"look","args":{"q":"<&"}},"thoughtSignature":"sig"}]}}]}`,
 			`{"modelVersion":"m-1","candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"","thoughtSignature":"sig2"}]}}],"usageMetadata":{"promptTokenCount":10,"cachedContentTokenCount":2,"candidatesTokenCount":4,"thoughtsTokenCount":3,"totalTokenCount":17}}`}},
 		{"gemini", "blocked", `{"modelVersion":"m-1","promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":3,"totalTokenCount":3}}`, []string{
 			`{"modelVersion":"m-1","promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":3,"totalTokenCount":3}}`}},
 		{"openrouter", "complete", `{"id":"gen-1","model":"m-1","choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"Héllo <b>","reasoning":"hm",
-		  "reasoning_details":[{"type":"reasoning.text","index":0,"text":"hm","signature":"sig"},{"type":"reasoning.encrypted","index":1,"data":"d1"}],
-		  "tool_calls":[{"id":"c1","type":"function","function":{"name":"look","arguments":"{\"q\":1}"}},{"id":"c2","type":"function","function":{"name":"stop","arguments":""}}]}}],
+		  "reasoning_details":[{"type":"reasoning.text","index":0,"text":"hm","signature":"sig"},{"type":"reasoning.encrypted","index":1,"data":"d1"},{"type":"reasoning.text","index":2,"text":"B","signature":"sigB"}],
+		  "tool_calls":[{"id":"c1","type":"function","function":{"name":"look","arguments":"{\"q\":\"<&\"}"}},{"id":"c2","type":"function","function":{"name":"stop","arguments":""}}]}}],
 		  "usage":{"prompt_tokens":10,"completion_tokens":7,"total_tokens":17,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":1},"completion_tokens_details":{"reasoning_tokens":3}}}`, []string{
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"role":"assistant","content":"","reasoning":"h","reasoning_details":[{"type":"reasoning.text","index":0,"text":"h","signature":null}]}}]}`,
-			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":0,"text":"m"}]}}]}`,
-			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":0,"signature":"sig"},{"type":"reasoning.encrypted","index":1,"data":"d1"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":0,"text":"m"},{"type":"reasoning.encrypted","index":1,"data":"d1"},{"type":"reasoning.text","index":2,"text":""}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":0,"signature":"sig"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":2,"text":"B"}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":2,"signature":"sigB"}]}}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"content":"Héllo"}}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"content":" <b>"},"finish_reason":null}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"look","arguments":""}}]}}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"q\""}},{"index":1,"id":"c2","function":{"name":"stop"}}]}}]}`,
-			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":1}"}}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":\"<&\"}"}}]}}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"content":""},"finish_reason":"tool_calls"}],"usage":null}`,
 			`{"id":"gen-1","model":"m-1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":7,"total_tokens":17,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":1},"completion_tokens_details":{"reasoning_tokens":3}}}`,
 			`[DONE]`}},
@@ -329,6 +337,65 @@ func TestStreamCallback(t *testing.T) {
 			if e, ok := want.(*ai.Error); ok && e.RequestID != "" {
 				t.Errorf("%s: the caller's error was changed", a.provider)
 			}
+		}
+	}
+}
+
+// TestStreamRequestErrors: an error that a retry cannot fix must not look like a server failure.
+func TestStreamRequestErrors(t *testing.T) {
+	for _, c := range []struct {
+		provider, contentType, body string
+		status                      int
+	}{
+		{"openai", "", `data: {"type":"error","error":{"type":"invalid_request_error","code":"unsupported_value"}}`, 400},
+		{"openai", "", `data: {"type":"error","error":{"type":"authentication_error","code":"invalid_api_key"}}`, 401},
+		{"openai", "", `data: {"type":"error","code":"rate_limit_exceeded"}`, 429},
+		{"anthropic", "", `data: {"type":"error","error":{"type":"request_too_large"}}`, 413},
+		{"anthropic", "", `data: {"type":"error","error":{"type":"new_error"}}`, 500},
+		{"openrouter", "", `data: {"id":"gen-1","choices":[{"delta":{},"finish_reason":"error","error":{"code":400}}]}`, 400},
+		{"openrouter", "application/json; charset=utf-8", `{"id":"gen-1","error":{"code":400}}`, 400},
+	} {
+		cfg := ai.Config{APIKey: "k", HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{c.contentType}}, Body: io.NopCloser(strings.NewReader(c.body + "\n\n"))}, nil
+		})}}
+		p := ai.Streamer(openai.New(cfg))
+		switch c.provider {
+		case "anthropic":
+			p = anthropic.New(cfg)
+		case "openrouter":
+			p = openrouter.New(cfg)
+		}
+		_, err := p.Stream(context.Background(), streamRequest, nil)
+		if e := kindOf(t, err); e.Kind != "http" || e.StatusCode != c.status || e.Retryable != (c.status == 429 || c.status == 500) || c.provider == "openrouter" && e.RequestID != "gen-1" {
+			t.Errorf("%s %s: %+v", c.provider, c.body, e)
+		}
+	}
+}
+
+type closeRecorder struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeRecorder) Close() error { c.closed = true; return nil }
+
+// TestStreamLimits: markup does not count more than other text, and the body is always closed.
+func TestStreamLimits(t *testing.T) {
+	for size, want := range map[int]string{1 << 20: "", 3 << 20: "response_too_large"} {
+		body := &closeRecorder{Reader: strings.NewReader(`data: {"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"` + strings.Repeat("<", size) + `"}]}}]}` + "\n\n")}
+		p := gemini.New(ai.Config{APIKey: "k", HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: body}, nil
+		})}})
+		resp, err := p.Stream(context.Background(), streamRequest, nil)
+		if want == "" {
+			if err != nil || len(resp.Text) != size {
+				t.Errorf("%d: %v, %d bytes", size, err, len(resp.Text))
+			}
+		} else if kindOf(t, err).Kind != want {
+			t.Errorf("%d: %v", size, err)
+		}
+		if !body.closed {
+			t.Error("body not closed")
 		}
 	}
 }

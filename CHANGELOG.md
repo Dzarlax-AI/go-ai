@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- A Responses API failure with the code `invalid_request_error` counts as HTTP 400, not as a retryable server failure.
+- A Responses API failure that names a request, authentication or rate-limit error type gets the matching HTTP status instead of counting as a retryable server failure.
 
 ## Unreleased (v0.5.0)
 
