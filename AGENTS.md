@@ -8,7 +8,7 @@
 
 ## Architecture
 
-Package `ai` defines provider-neutral contracts for generation, streaming, decisions and embeddings. Package `models` is a dated catalog of documented model capabilities that the providers never consult; every value needs a source. `providers/openai`, `providers/gemini`, `providers/anthropic`, `providers/xai` and `providers/openrouter` implement them; `providers/typesafe` implements only `Decider`; OpenAI and xAI share `internal/responses`; decision APIs share `internal/decisions`; `internal/transport` handles validation, schema normalization and HTTP. Preserve one-attempt behavior, safe errors, usage semantics, and schema handling. Tests and examples use synthetic HTTP responses and must not call real providers.
+Package `ai` defines provider-neutral contracts for generation, streaming, decisions and embeddings. Package `models` is a dated catalog of documented model capabilities that the providers never consult; every value needs a source. `providers/openai`, `providers/gemini`, `providers/anthropic`, `providers/xai`, `providers/deepseek` and `providers/openrouter` implement them; `providers/typesafe` implements only `Decider`; OpenAI, xAI and DeepSeek share `internal/responses`; decision APIs share `internal/decisions`; `internal/transport` handles validation, schema normalization and HTTP. Preserve one-attempt behavior, safe errors, usage semantics, and schema handling. Tests and examples use synthetic HTTP responses and must not call real providers.
 
 ## Language and plans
 

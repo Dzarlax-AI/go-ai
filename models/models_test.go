@@ -11,7 +11,7 @@ import (
 	"github.com/Dzarlax-AI/go-ai/models"
 )
 
-var providers = []string{"openai", "gemini", "anthropic", "xai", "typesafe"}
+var providers = []string{"openai", "gemini", "anthropic", "xai", "deepseek", "typesafe"}
 
 func TestLookup(t *testing.T) {
 	info, ok := models.Lookup("anthropic", "claude-haiku-4-5-20251001")

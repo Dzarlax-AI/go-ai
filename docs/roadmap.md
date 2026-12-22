@@ -47,8 +47,14 @@ Priorities were set on 2026-12-05.
 | v0.7 | A separate `Decider` contract for models that return probabilities instead of text: TypeSafe Jev and the Decisions APIs of OpenAI, Gemini and OpenRouter |
 | v0.8 | More input: PDF and other files, audio, video, images in tool results |
 | v0.9 | Provider-side tools with citations, a model capability catalog, embeddings |
+| v0.10 | The DeepSeek provider: [plan](ai-plans/2026-12-22-go-ai-deepseek.md) |
 
 Provider-side tools (web search, code execution, remote MCP) were first excluded so that behavior would not depend on the provider. They are back for full model coverage and must stay opt-in.
+
+## Unscheduled ideas
+
+- Uploading files (Files APIs). DeepSeek accepts PDF only this way. It needs a second request and storage at the provider, so it must be a separate, explicit call.
+- Speech recognition, OCR and standalone search as contracts of their own, once more than one provider or a consumer needs them.
 
 ## Not planned
 

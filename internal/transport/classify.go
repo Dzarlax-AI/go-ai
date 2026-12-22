@@ -12,7 +12,7 @@ const maxErrorBody = 64 << 10
 
 // classify maps a provider error to one of the fixed ai.Code values. The body is only matched against known
 // identifiers and phrases; nothing from it is returned, so upstream text cannot leak.
-func classify(status int, body []byte) string {
+func classify(provider string, status int, body []byte) string {
 	ids, message := errorFields(body)
 	has := func(names ...string) bool {
 		for _, n := range names {
@@ -34,7 +34,8 @@ func classify(status int, body []byte) string {
 	case has("context_length_exceeded", "token_limit_exceeded", "max_tokens_exceeded") ||
 		says("prompt is too long", "maximum context length", "exceed context limit", "exceeds the context window", "exceeds the maximum number of tokens allowed"):
 		return ai.CodeContextLength
-	case says("bound to a different conversation", "thought_signature", "thought signature"):
+	case says("bound to a different conversation", "thought_signature", "thought signature") ||
+		provider == "deepseek" && says("must be passed back to the api"):
 		return ai.CodeInvalidHistory
 	case has("invalid_json_schema", "invalid_function_parameters") ||
 		says("output_config.format.schema", "schema is too complex", "response_json_schema", "responsejsonschema", "invalid schema for"):
@@ -44,13 +45,15 @@ func classify(status int, body []byte) string {
 		"organization_usage_limit_exceeded") || says("credit balance is too low"):
 		return ai.CodeQuota
 	case has("content_policy_violation", "misalignment_policy_violation",
-		"safety", "prohibited_content", "blocklist", "image_safety", "content_blocked"):
+		"safety", "prohibited_content", "blocklist", "image_safety", "content_blocked") ||
+		provider == "deepseek" && says("content exists risk"):
 		return ai.CodeContentPolicy
 	case status == 401 || has("authentication_error", "invalid_api_key", "api_key_invalid"):
 		return ai.CodeAuth
 	case status == 403:
 		return ai.CodePermission
-	case status == 404:
+	case status == 404 ||
+		provider == "deepseek" && says("supported api model names are") || provider == "openrouter" && says("is not a valid model id"):
 		return ai.CodeNotFound
 	case status == 408 || status == 504 || status == 524:
 		return ai.CodeTimeout

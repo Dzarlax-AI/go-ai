@@ -7,17 +7,17 @@ import (
 
 func TestDialects(t *testing.T) {
 	prop := func(s string) string { return `{"type":"object","properties":{"a":` + s + `},"required":["a"]}` }
-	all := map[string]Dialect{"openai": OpenAISchema, "claude": ClaudeSchema, "gemini": GeminiSchema, "xai": XAISchema}
+	all := map[string]Dialect{"openai": OpenAISchema, "claude": ClaudeSchema, "gemini": GeminiSchema, "xai": XAISchema, "deepseek": DeepSeekSchema}
 	cases := []struct {
 		name, schema string
 		accept       string
 	}{
-		{"minimum", prop(`{"type":"integer","minimum":1}`), "openai gemini xai"},
-		{"multipleOf", prop(`{"type":"number","multipleOf":2}`), "openai"},
+		{"minimum", prop(`{"type":"integer","minimum":1}`), "openai gemini xai deepseek"},
+		{"multipleOf", prop(`{"type":"number","multipleOf":2}`), "openai deepseek"},
 		{"multipleOf zero", prop(`{"type":"number","multipleOf":0}`), ""},
 		{"multipleOf negative", prop(`{"type":"number","multipleOf":-2}`), ""},
-		{"negative minimum", prop(`{"type":"number","minimum":-2}`), "openai gemini xai"},
-		{"pattern", prop(`{"type":"string","pattern":"^a$"}`), "openai claude xai"},
+		{"negative minimum", prop(`{"type":"number","minimum":-2}`), "openai gemini xai deepseek"},
+		{"pattern", prop(`{"type":"string","pattern":"^a$"}`), "openai claude xai deepseek"},
 		{"maxLength", prop(`{"type":"string","maxLength":3}`), "openai xai"},
 		{"date", prop(`{"type":"string","format":"date"}`), "openai claude gemini xai"},
 		{"uri", prop(`{"type":"string","format":"uri"}`), "claude xai"},
@@ -28,14 +28,14 @@ func TestDialects(t *testing.T) {
 		{"maxItems 2e0", prop(`{"type":"array","items":{"type":"string"},"maxItems":2e0}`), "openai gemini xai"},
 		{"minItems 1.5", prop(`{"type":"array","items":{"type":"string"},"minItems":1.5}`), ""},
 		{"minItems huge", prop(`{"type":"array","items":{"type":"string"},"minItems":1e999999999}`), ""},
-		{"ref in default", `{"type":"object","properties":{},"default":{"$ref":"#"}}`, "openai claude gemini xai"},
-		{"ref in enum value", prop(`{"type":"object","properties":{},"enum":[{"$ref":"#"}]}`), "openai claude gemini xai"},
-		{"recursion under a property named enum", prop(`{"type":"object","properties":{"enum":{"type":"array","items":{"$ref":"#"}}}}`), "openai gemini xai"},
+		{"ref in default", `{"type":"object","properties":{},"default":{"$ref":"#"}}`, "openai claude gemini xai deepseek"},
+		{"ref in enum value", prop(`{"type":"object","properties":{},"enum":[{"$ref":"#"}]}`), "openai claude gemini xai deepseek"},
+		{"recursion under a property named enum", prop(`{"type":"object","properties":{"enum":{"type":"array","items":{"$ref":"#"}}}}`), "openai gemini xai deepseek"},
 		{"wrong type", prop(`{"type":"string","minimum":1}`), ""},
 		{"bad value", prop(`{"type":"array","items":{"type":"string"},"minItems":-1}`), ""},
-		{"ref", `{"type":"object","properties":{"a":{"$ref":"#/$defs/p"},"b":{"$ref":"#/$defs/p"}},"$defs":{"p":{"type":"string"}}}`, "openai claude gemini xai"},
-		{"recursive def", `{"type":"object","properties":{"a":{"$ref":"#/$defs/n"}},"$defs":{"n":{"type":"object","properties":{"next":{"$ref":"#/$defs/n"}}}}}`, "openai gemini xai"},
-		{"recursive root", prop(`{"type":"array","items":{"$ref":"#"}}`), "openai gemini xai"},
+		{"ref", `{"type":"object","properties":{"a":{"$ref":"#/$defs/p"},"b":{"$ref":"#/$defs/p"}},"$defs":{"p":{"type":"string"}}}`, "openai claude gemini xai deepseek"},
+		{"recursive def", `{"type":"object","properties":{"a":{"$ref":"#/$defs/n"}},"$defs":{"n":{"type":"object","properties":{"next":{"$ref":"#/$defs/n"}}}}}`, "openai gemini xai deepseek"},
+		{"recursive root", prop(`{"type":"array","items":{"$ref":"#"}}`), "openai gemini xai deepseek"},
 		{"missing def", prop(`{"$ref":"#/$defs/none"}`), ""},
 		{"external ref", prop(`{"$ref":"https://example.invalid/s"}`), ""},
 		{"ref sibling", `{"type":"object","properties":{"a":{"$ref":"#/$defs/p","type":"string"}},"$defs":{"p":{"type":"string"}}}`, ""},
@@ -106,7 +106,7 @@ func TestClassify(t *testing.T) {
 		{500, `{"error":{"code":"brand_new_code"}}`, "server"},
 		{302, ``, ""},
 	} {
-		if got := classify(c.status, []byte(c.body)); got != c.want {
+		if got := classify("any", c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%d %s: got %q, want %q", c.status, c.body, got, c.want)
 		}
 	}
@@ -121,6 +121,24 @@ func TestIntegralIsExact(t *testing.T) {
 	for _, in := range []string{"1.5", "1e-1", "1.0000000000000001", "9223372036854775808", "1e999999999", "1e-999999999", "1e99999999999999999999"} {
 		if got, ok := integral(json.Number(in)); ok {
 			t.Errorf("%s: accepted as %d", in, got)
+		}
+	}
+}
+
+// These phrases belong to one provider: elsewhere they must not change the meaning of an ordinary error.
+func TestClassifyByProvider(t *testing.T) {
+	for _, c := range []struct{ provider, message, want string }{
+		{"deepseek", "Content Exists Risk", "content_policy"},
+		{"deepseek", "The `reasoning_text` in the thinking mode must be passed back to the API. (request_id: x)", "invalid_history"},
+		{"deepseek", "The supported API model names are a, b, but you passed c. (request_id: x)", "not_found"},
+		{"openrouter", "no-such-model-1 is not a valid model ID", "not_found"},
+	} {
+		body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": c.message, "code": 400}})
+		if got := classify(c.provider, 400, body); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.message, got, c.want)
+		}
+		if got := classify("gemini", 400, body); got != "invalid_request" {
+			t.Errorf("%s elsewhere: got %q", c.message, got)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	ai "github.com/Dzarlax-AI/go-ai"
 	"github.com/Dzarlax-AI/go-ai/providers/anthropic"
+	"github.com/Dzarlax-AI/go-ai/providers/deepseek"
 	"github.com/Dzarlax-AI/go-ai/providers/gemini"
 	"github.com/Dzarlax-AI/go-ai/providers/openai"
 	"github.com/Dzarlax-AI/go-ai/providers/openrouter"
@@ -24,6 +25,8 @@ func generator(name string, cfg ai.Config) streamingProvider {
 		return anthropic.New(cfg)
 	case "xai":
 		return xai.New(cfg)
+	case "deepseek":
+		return deepseek.New(cfg)
 	}
 	return openrouter.New(cfg)
 }
@@ -77,17 +80,19 @@ func TestMedia(t *testing.T) {
 		}},
 		{"error result without text", result("", true, nil, png), map[string]string{
 			"openai":    `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"{\"error\":\"\"}"},{"type":"input_image","image_url":"data:image/png;base64,aW1n"}]}`,
+			"deepseek":  `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"{\"error\":\"\"}"},{"type":"input_image","image_url":"data:image/png;base64,aW1n"}]}`,
 			"anthropic": `{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"{\"error\":\"\"}"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1n"}}]}]}`,
 			"gemini":    `{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"look","response":{"error":""},"parts":[{"inlineData":{"mimeType":"image/png","data":"aW1n"}}]}}]}`,
 		}},
 		{"result with only an image", result("", false, nil, gif), map[string]string{
 			"openai":    `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_image","image_url":"data:image/gif;base64,aW1n"}]}`,
+			"deepseek":  `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_image","image_url":"data:image/gif;base64,aW1n"}]}`,
 			"anthropic": `{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"image","source":{"type":"base64","media_type":"image/gif","data":"aW1n"}}]}]}`,
 		}},
 		{"audio result", result("ok", false, mp3, nil), nil},
 	}
-	field := map[string]string{"openai": "input", "xai": "input", "gemini": "contents", "anthropic": "messages", "openrouter": "messages"}
-	for _, provider := range []string{"openai", "xai", "gemini", "anthropic", "openrouter"} {
+	field := map[string]string{"openai": "input", "xai": "input", "deepseek": "input", "gemini": "contents", "anthropic": "messages", "openrouter": "messages"}
+	for _, provider := range []string{"openai", "xai", "deepseek", "gemini", "anthropic", "openrouter"} {
 		for _, c := range cases {
 			messages := []ai.Message{{Role: ai.RoleUser, Text: "hi"}, {Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "c1", Name: "look"}}}, c.m}
 			if c.m.Role == ai.RoleUser {

@@ -231,6 +231,8 @@ func TestThinkingThatCannotBeTurnedOff(t *testing.T) {
 	}{
 		{"gemini-4-neon", ai.EffortNone, false},
 		{"gemini-helium", ai.EffortNone, false},
+		{"gemini-3.8-flash", ai.EffortNone, false},
+		{"gemini-2.5-pro", ai.EffortNone, false},
 		{"gemini-2.5-flash-lite", ai.EffortNone, true},
 		{"gemini-4-neon", ai.EffortXHigh, true},
 		{"gemini-4-neon", ai.EffortMax, false},

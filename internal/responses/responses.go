@@ -1,4 +1,4 @@
-// Package responses implements the Responses API shape shared by OpenAI and xAI: text, structured output,
+// Package responses implements the Responses API shape shared by OpenAI, xAI and DeepSeek: text, structured output,
 // conversations and function calling.
 package responses
 
@@ -21,6 +21,10 @@ type API struct {
 	Schema transport.Dialect
 	// StrictFlag sends the "strict" field on tools and response formats. Without it the provider always enforces schemas.
 	StrictFlag bool
+	// NoStrictTools rejects strict functions, which the provider cannot enforce.
+	NoStrictTools bool
+	// Fields are added to every request.
+	Fields map[string]any
 	// Include is the "include" field, if any.
 	Include []string
 	// Efforts are the reasoning efforts the API knows. Which of them a model accepts is left to the provider.
@@ -29,6 +33,8 @@ type API struct {
 	Media transport.Media
 	// Tools are the tools the provider runs itself.
 	Tools transport.ProviderTools
+	// ToolTypes are the provider's names of its tools, where they differ from ours.
+	ToolTypes map[ai.ProviderToolType]string
 	// BlockedKey is the name of the filter for blocked domains.
 	BlockedKey string
 	// Approval says that remote MCP tools wait for an approval unless the request waives it.
@@ -39,6 +45,8 @@ type API struct {
 	NoGIF bool
 	// SeparateReasoning handles usage that reports reasoning tokens outside output tokens; see usage.parse.
 	SeparateReasoning bool
+	// PlainThinking says that reasoning items carry readable text, which is sent back, instead of encrypted content.
+	PlainThinking bool
 }
 
 // Generate performs one request.
@@ -71,6 +79,9 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 		return out, ai.NewError(name, "invalid_schema", nil)
 	}
 	body := map[string]any{"model": r.Model, "store": false}
+	for k, v := range api.Fields {
+		body[k] = v
+	}
 	if len(r.Messages) == 0 {
 		body["input"] = r.Prompt
 	} else {
@@ -99,6 +110,9 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 	if len(r.Tools)+len(r.ProviderTools) > 0 {
 		tools := make([]any, 0, len(r.Tools)+len(r.ProviderTools))
 		for _, t := range r.Tools {
+			if t.Strict && api.NoStrictTools {
+				return out, transport.Unsupported(name)
+			}
 			params, err := transport.ToolSchema(t.Parameters, api.Schema, t.Strict)
 			if err != nil {
 				return out, ai.NewError(name, "invalid_schema", nil)
@@ -206,6 +220,10 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 		}
 		if text != "" {
 			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text}
+			// A filtered answer must not be replayed.
+			if api.PlainThinking && out.IncompleteReason == ai.IncompleteMaxOutputTokens {
+				out.Message.State = transport.WrapState(name, withoutCalls(v.Output))
+			}
 		}
 		return out, nil
 	}
@@ -359,7 +377,7 @@ func (api API) buildInput(messages []ai.Message) ([]any, error) {
 			if data, ok := transport.UnwrapState(name, m.State); ok {
 				var items []json.RawMessage
 				if json.Unmarshal(data, &items) == nil {
-					if text, calls, refusal, valid := parseOutput(items); valid && !refusal && replayable(items) && transport.SameTurn(m, text, calls) {
+					if text, calls, refusal, valid := parseOutput(items); valid && !refusal && (api.PlainThinking || replayable(items)) && transport.SameTurn(m, text, calls) {
 						for _, item := range items {
 							input = append(input, item)
 						}
@@ -408,6 +426,20 @@ func (api API) attachments(files []ai.File, images []ai.Image) ([]any, error) {
 		parts = append(parts, map[string]any{"type": "input_image", "image_url": transport.DataURL(img)})
 	}
 	return parts, nil
+}
+
+// withoutCalls drops function calls: those of an unfinished answer are not reported, so they must not be sent back.
+func withoutCalls(items []json.RawMessage) []json.RawMessage {
+	kept := make([]json.RawMessage, 0, len(items))
+	for _, raw := range items {
+		var item struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(raw, &item) == nil && item.Type != "function_call" {
+			kept = append(kept, raw)
+		}
+	}
+	return kept
 }
 
 // replayable reports whether output items can be sent back with store:false: every reasoning item must carry its

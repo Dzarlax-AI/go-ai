@@ -95,7 +95,7 @@ func StatusError(provider string, status int, id string, body []byte) *ai.Error 
 	e := ai.NewError(provider, "http", nil)
 	e.StatusCode = status
 	e.RequestID = id
-	e.Code = classify(status, body)
+	e.Code = classify(provider, status, body)
 	e.Retryable = status == 408 || status == 429 || status >= 500
 	return e
 }

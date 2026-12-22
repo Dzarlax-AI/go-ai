@@ -15,6 +15,7 @@ import (
 
 	ai "github.com/Dzarlax-AI/go-ai"
 	"github.com/Dzarlax-AI/go-ai/providers/anthropic"
+	"github.com/Dzarlax-AI/go-ai/providers/deepseek"
 	"github.com/Dzarlax-AI/go-ai/providers/gemini"
 	"github.com/Dzarlax-AI/go-ai/providers/openai"
 	"github.com/Dzarlax-AI/go-ai/providers/openrouter"
@@ -60,6 +61,7 @@ func answers() []answer {
 	return []answer{
 		{"openai", "complete", responsesPlain, responsesEvents},
 		{"xai", "complete", responsesPlain, responsesEvents},
+		{"deepseek", "complete", responsesPlain, responsesEvents},
 		{"openai", "incomplete", incomplete, []string{
 			`{"type":"response.output_text.delta","delta":"Hal"}`,
 			`{"type":"response.incomplete","response":` + incomplete + `}`}},
@@ -201,6 +203,8 @@ func streamer(name string, body func(*http.Request) io.Reader) streamingProvider
 		return openai.New(cfg)
 	case "xai":
 		return xai.New(cfg)
+	case "deepseek":
+		return deepseek.New(cfg)
 	case "anthropic":
 		return anthropic.New(cfg)
 	case "gemini":
@@ -338,6 +342,7 @@ func TestStreamErrors(t *testing.T) {
 	overloaded := map[string][]string{
 		"openai":     {`{"type":"error","code":"server_is_overloaded","message":"secret"}`, `{"type":"error","error":{"type":"server_error","code":"server_is_overloaded","message":"secret"}}`, `{"type":"response.failed","response":{"status":"failed","output":[],"error":{"code":"server_is_overloaded","message":"secret"}}}`},
 		"xai":        {`{"type":"error","code":"server_is_overloaded","message":"secret"}`},
+		"deepseek":   {`{"type":"response.failed","response":{"status":"failed","output":[],"error":{"code":"server_is_overloaded","message":"secret"}}}`},
 		"anthropic":  {`{"type":"error","error":{"type":"overloaded_error","message":"secret"}}`},
 		"gemini":     {`{"error":{"code":503,"status":"UNAVAILABLE","message":"secret"}}`},
 		"openrouter": {`{"id":"gen-1","error":{"code":503,"message":"secret"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}`},

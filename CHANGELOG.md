@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (v0.10.0)
+
+### Added
+
+- Provider `deepseek`: text, streaming, structured output, conversations, tools, reasoning, images, web search and link reading through DeepSeek's Responses API, with options for its content review and user separation.
+- `deepseek-flash` and `deepseek-v4-pro` in the `models` catalog.
+
+### Changed
+
+- DeepSeek's message `Content Exists Risk` is classified as `content_policy`, and its demand for missing reasoning as `invalid_history`.
+- An unknown model is `not_found` for DeepSeek and OpenRouter too, although they report it with HTTP 400.
+- `Response.RequestID` of Gemini is its `responseId` when no header is present; it was empty.
+- `EffortNone` is `unsupported` on `gemini-3.8-flash` and `gemini-2.5-pro`, which accept it but may still think.
+
+### Fixed
+
+- `gemini-embedding-001` ignored `Purpose` and `Dimensions`, because the API does not read them from `embedContentConfig` for this model. Vectors made with `EmbedDocument` have to be created again.
+
 ## Unreleased (v0.9.0)
 
 ### Added
