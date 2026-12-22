@@ -14,6 +14,7 @@ var api = responses.API{
 	BaseURL:    "https://api.openai.com/v1",
 	Schema:     transport.OpenAISchema,
 	StrictFlag: true,
+	Media:      transport.Media{PDF: true, Audio: true, Results: true},
 	Efforts: map[ai.Effort]bool{ai.EffortNone: true, ai.EffortMinimal: true, ai.EffortLow: true, ai.EffortMedium: true,
 		ai.EffortHigh: true, ai.EffortXHigh: true, ai.EffortMax: true},
 }

@@ -16,8 +16,9 @@ type DecisionRequest struct {
 	// Input is the text to judge. Data is a JSON object or array to judge instead. At most one of them may be set.
 	Input string
 	Data  json.RawMessage
-	// Images are judged together with Input or Data, or alone. See Image for the limits.
+	// Images and Files are judged together with Input or Data, or alone. See Image and File for the limits.
 	Images    []Image
+	Files     []File
 	Questions []Question
 }
 

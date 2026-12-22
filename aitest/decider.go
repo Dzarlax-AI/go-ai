@@ -119,9 +119,22 @@ func copyImages(images []ai.Image) []ai.Image {
 	return out
 }
 
+func copyFiles(files []ai.File) []ai.File {
+	if files == nil {
+		return nil
+	}
+	out := make([]ai.File, len(files))
+	for i, f := range files {
+		f.Data = copyBytes(f.Data)
+		out[i] = f
+	}
+	return out
+}
+
 func copyDecisionRequest(r ai.DecisionRequest) ai.DecisionRequest {
 	r.Data = copyBytes(r.Data)
 	r.Images = copyImages(r.Images)
+	r.Files = copyFiles(r.Files)
 	if r.Questions != nil {
 		questions := make([]ai.Question, len(r.Questions))
 		for i, q := range r.Questions {

@@ -39,19 +39,24 @@ func validateConversation(r ai.Request, provider string) error {
 		return bad()
 	}
 	calls := map[string]bool{}
-	images := 0
+	images, files, size := 0, 0, 0
+	tooLarge := ai.NewError(provider, "request_too_large_or_invalid", nil)
 	for _, m := range r.Messages {
-		if m.Role != ai.RoleUser && len(m.Images) > 0 {
+		if m.Role != ai.RoleUser && len(m.Images)+len(m.Files) > 0 {
 			return bad()
 		}
 		switch m.Role {
 		case ai.RoleUser:
-			if (m.Text == "" && len(m.Images) == 0) || len(m.ToolCalls) > 0 || m.ToolResult != nil {
+			if (m.Text == "" && len(m.Images)+len(m.Files) == 0) || len(m.ToolCalls) > 0 || m.ToolResult != nil {
 				return bad()
 			}
 			images += len(m.Images)
-			if images > MaxImages || !validImages(m.Images) {
+			files += len(m.Files)
+			if !validImages(m.Images) || !validFiles(m.Files) {
 				return bad()
+			}
+			if !fits(m.Images, m.Files, &size) {
+				return tooLarge
 			}
 		case ai.RoleAssistant:
 			if (m.Text == "" && len(m.ToolCalls) == 0) || m.ToolResult != nil {
@@ -67,9 +72,20 @@ func validateConversation(r ai.Request, provider string) error {
 			if m.ToolResult == nil || m.Text != "" || len(m.ToolCalls) > 0 || !calls[m.ToolResult.CallID] {
 				return bad()
 			}
+			images += len(m.ToolResult.Images)
+			files += len(m.ToolResult.Files)
+			if !validImages(m.ToolResult.Images) || !validFiles(m.ToolResult.Files) {
+				return bad()
+			}
+			if !fits(m.ToolResult.Images, m.ToolResult.Files, &size) {
+				return tooLarge
+			}
 		default:
 			return bad()
 		}
+	}
+	if images > MaxImages || files > MaxFiles {
+		return bad()
 	}
 	names := map[string]bool{}
 	for _, t := range r.Tools {

@@ -219,3 +219,22 @@ func TestDefaultsMatchRealProviders(t *testing.T) {
 		t.Fatalf("explicit message IDs must match: %+v %+v", r.ToolCalls, r.Message.ToolCalls)
 	}
 }
+
+func TestRequestCopiesAttachments(t *testing.T) {
+	data := []byte("abc")
+	file, image := []ai.File{{MIME: "application/pdf", Data: data}}, []ai.Image{{MIME: "image/png", Data: data}}
+	p := aitest.New(aitest.Reply("ok"))
+	if _, err := p.Generate(context.Background(), ai.Request{Model: "m", Messages: []ai.Message{
+		{Role: ai.RoleUser, Files: file, Images: image},
+		{Role: ai.RoleTool, ToolResult: &ai.ToolResult{CallID: "c", Files: file, Images: image}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	data[0] = 'x'
+	m := p.Requests()[0].Messages
+	for _, b := range [][]byte{m[0].Files[0].Data, m[0].Images[0].Data, m[1].ToolResult.Files[0].Data, m[1].ToolResult.Images[0].Data} {
+		if string(b) != "abc" {
+			t.Errorf("shared data: %q", b)
+		}
+	}
+}

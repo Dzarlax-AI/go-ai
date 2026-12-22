@@ -27,6 +27,9 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if err := transport.ValidateDecision(c.cfg, r, api.Name, false, maxQuestions); err != nil {
 		return out, err
 	}
+	if len(r.Files) > 0 {
+		return out, transport.Unsupported(api.Name)
+	}
 	body := map[string]any{"model": r.Model, "questions": encodeQuestions(r.Questions)}
 	if len(r.Images) == 0 && r.Input != "" {
 		body["input"] = r.Input

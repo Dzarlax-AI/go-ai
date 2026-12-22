@@ -25,6 +25,8 @@ type API struct {
 	Include []string
 	// Efforts are the reasoning efforts the API knows. Which of them a model accepts is left to the provider.
 	Efforts map[ai.Effort]bool
+	// Media lists the accepted attachments.
+	Media transport.Media
 	// NoGIF rejects GIF images, which the provider does not support.
 	NoGIF bool
 	// SeparateReasoning handles usage that reports reasoning tokens outside output tokens; see usage.parse.
@@ -48,6 +50,9 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 	name := api.Name
 	out := ai.Response{Provider: name, Model: r.Model}
 	if err := transport.ValidateTuned(cfg, r, name); err != nil {
+		return out, err
+	}
+	if err := api.Media.Check(name, r.Messages); err != nil {
 		return out, err
 	}
 	schema, err := transport.Schema(r.Schema, api.Schema)
@@ -310,16 +315,13 @@ func (api API) buildInput(messages []ai.Message) ([]any, error) {
 	for _, m := range messages {
 		switch m.Role {
 		case ai.RoleUser:
-			if len(m.Images) == 0 {
+			if len(m.Images)+len(m.Files) == 0 {
 				input = append(input, map[string]any{"role": "user", "content": m.Text})
 				break
 			}
-			parts := make([]any, 0, len(m.Images)+1)
-			for _, img := range m.Images {
-				if api.NoGIF && img.MIME == "image/gif" {
-					return nil, transport.Unsupported(name)
-				}
-				parts = append(parts, map[string]any{"type": "input_image", "image_url": transport.DataURL(img)})
+			parts, err := api.attachments(m.Files, m.Images)
+			if err != nil {
+				return nil, err
 			}
 			if m.Text != "" {
 				parts = append(parts, map[string]any{"type": "input_text", "text": m.Text})
@@ -344,10 +346,40 @@ func (api API) buildInput(messages []ai.Message) ([]any, error) {
 				input = append(input, map[string]any{"type": "function_call", "call_id": c.ID, "name": c.Name, "arguments": string(transport.Arguments(c.Arguments))})
 			}
 		case ai.RoleTool:
-			input = append(input, map[string]any{"type": "function_call_output", "call_id": m.ToolResult.CallID, "output": transport.ResultText(*m.ToolResult)})
+			res := *m.ToolResult
+			var output any = transport.ResultText(res)
+			if len(res.Images)+len(res.Files) > 0 {
+				parts, err := api.attachments(res.Files, res.Images)
+				if err != nil {
+					return nil, err
+				}
+				if output != "" {
+					parts = append([]any{map[string]any{"type": "input_text", "text": output}}, parts...)
+				}
+				output = parts
+			}
+			input = append(input, map[string]any{"type": "function_call_output", "call_id": res.CallID, "output": output})
 		}
 	}
 	return input, nil
+}
+
+func (api API) attachments(files []ai.File, images []ai.Image) ([]any, error) {
+	parts := make([]any, 0, len(files)+len(images)+1)
+	for _, f := range files {
+		if transport.IsAudio(f) {
+			parts = append(parts, map[string]any{"type": "input_audio", "audio_url": transport.FileURL(f)})
+		} else {
+			parts = append(parts, map[string]any{"type": "input_file", "filename": transport.FileName(f), "file_data": transport.FileURL(f)})
+		}
+	}
+	for _, img := range images {
+		if api.NoGIF && img.MIME == "image/gif" {
+			return nil, transport.Unsupported(api.Name)
+		}
+		parts = append(parts, map[string]any{"type": "input_image", "image_url": transport.DataURL(img)})
+	}
+	return parts, nil
 }
 
 // replayable reports whether output items can be sent back with store:false: every reasoning item must carry its

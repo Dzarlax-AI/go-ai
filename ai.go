@@ -81,14 +81,15 @@ const (
 	RoleTool      Role = "tool"
 )
 
-// Message is one conversation turn. A user message carries Text and/or Images; an assistant message carries Text and/or ToolCalls;
+// Message is one conversation turn. A user message carries Text, Images and/or Files; an assistant message carries Text and/or ToolCalls;
 // a tool message carries ToolResult.
 type Message struct {
 	Role Role
 	Text string
-	// Images are attached to a user message, sent before its Text. A user message may have no Text if it has images.
-	// Allowed only on RoleUser; see Image for the limits.
+	// Images and Files are attached to a user message, sent before its Text. A message with attachments may have no Text.
+	// Allowed only on RoleUser; see Image and File for the limits.
 	Images     []Image `json:",omitempty"`
+	Files      []File  `json:",omitempty"`
 	ToolCalls  []ToolCall
 	ToolResult *ToolResult
 	// State is opaque provider data (reasoning items, thought signatures) that some providers require to be sent back
@@ -98,12 +99,21 @@ type Message struct {
 	State json.RawMessage `json:",omitempty"`
 }
 
-// Image is an image attached to a user message. MIME is one of image/jpeg, image/png, image/webp or image/gif, and
+// Image is an image attached to a user message or a tool result. MIME is one of image/jpeg, image/png, image/webp or image/gif, and
 // Data holds the raw encoded file (not base64). A request carries at most 8 images, and the whole serialized request
-// must fit the library's 8 MiB cap, so large photos should be downscaled by the caller.
+// must fit the library's 32 MiB cap; base64 makes attachments a third larger.
 type Image struct {
 	MIME string
 	Data []byte
+}
+
+// File is a document, recording or video attached to a message. MIME is application/pdf, audio/mpeg, audio/wav, video/mp4
+// or video/webm, and Data holds the raw file (not base64). Name is optional, at most 255
+// bytes without control characters, and sent only where the provider has a field for it. A request carries at most 8 files. No
+// provider accepts every type; one that a provider does not accept returns an "unsupported" error.
+type File struct {
+	Name, MIME string
+	Data       []byte
 }
 
 // ToolCall is a model request to run a tool. Arguments is a JSON object.
@@ -116,6 +126,9 @@ type ToolCall struct {
 type ToolResult struct {
 	CallID, Content string
 	IsError         bool
+	// Images and Files (PDF only) are shown to the model together with Content. They count toward the request's limits.
+	Images []Image `json:",omitempty"`
+	Files  []File  `json:",omitempty"`
 }
 
 // Tool declares a function the model may call. Parameters is a JSON Schema object; an empty value means no parameters.

@@ -59,7 +59,7 @@ func TestImageValidationAndCap(t *testing.T) {
 			t.Fatal(name, err, rc.calls)
 		}
 	}
-	big := ai.Image{MIME: "image/jpeg", Data: make([]byte, 7<<20)}
+	big := ai.Image{MIME: "image/jpeg", Data: make([]byte, 25<<20)}
 	_, err, rc := run(t, ai.Request{Model: "vendor/m", Messages: []ai.Message{{Role: ai.RoleUser, Text: "x", Images: []ai.Image{big}}}}, 200, okResp)
 	if e, _ := err.(*ai.Error); e == nil || e.Kind != "request_too_large_or_invalid" || rc.calls != 0 {
 		t.Fatal(err, rc.calls)

@@ -254,7 +254,11 @@ func copyRequest(r ai.Request) ai.Request {
 		for i, m := range r.Messages {
 			m.Images = copyImages(m.Images)
 			m.ToolCalls = copyCalls(m.ToolCalls)
-			m.ToolResult = copyPtr(m.ToolResult)
+			m.Files = copyFiles(m.Files)
+			if m.ToolResult = copyPtr(m.ToolResult); m.ToolResult != nil {
+				m.ToolResult.Images = copyImages(m.ToolResult.Images)
+				m.ToolResult.Files = copyFiles(m.ToolResult.Files)
+			}
 			m.State = copyBytes(m.State)
 			msgs[i] = m
 		}

@@ -27,11 +27,14 @@ func ValidateDecision(cfg ai.Config, r ai.DecisionRequest, provider string, rout
 		return err
 	}
 	bad := ai.NewError(provider, "invalid_request", nil)
-	if r.Input != "" && len(r.Data) > 0 || r.Input == "" && len(r.Data) == 0 && len(r.Images) == 0 {
+	if r.Input != "" && len(r.Data) > 0 || r.Input == "" && len(r.Data) == 0 && len(r.Images)+len(r.Files) == 0 {
 		return bad
 	}
-	if len(r.Data) > 0 && !validData(r.Data) || !validImages(r.Images) {
+	if len(r.Data) > 0 && !validData(r.Data) || !validImages(r.Images) || !validFiles(r.Files) {
 		return bad
+	}
+	if size := 0; !fits(r.Images, r.Files, &size) {
+		return ai.NewError(provider, "request_too_large_or_invalid", nil)
 	}
 	if len(r.Questions) == 0 || maxQuestions > 0 && len(r.Questions) > maxQuestions {
 		return bad

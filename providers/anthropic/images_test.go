@@ -124,9 +124,9 @@ func TestImageValidationAndCap(t *testing.T) {
 	if _, err := gen(t, f, ai.Request{Messages: []ai.Message{{Role: ai.RoleUser, Images: nine[:8]}}}); err != nil {
 		t.Fatal(err)
 	}
-	// Over the 8 MiB request cap: the existing error, nothing sent.
+	// Over the 32 MiB request cap: the existing error, nothing sent.
 	f = &rt{}
-	big := ai.Image{MIME: "image/jpeg", Data: make([]byte, 7<<20)} // ~9.3 MiB once base64-encoded
+	big := ai.Image{MIME: "image/jpeg", Data: make([]byte, 25<<20)} // ~33.3 MiB once base64-encoded
 	_, err := gen(t, f, ai.Request{Messages: []ai.Message{{Role: ai.RoleUser, Text: "x", Images: []ai.Image{big}}}})
 	if kind(err) != "request_too_large_or_invalid" || f.calls != 0 {
 		t.Fatal(err, f.calls)

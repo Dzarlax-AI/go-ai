@@ -29,8 +29,17 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 		text = string(r.Data)
 	}
 	body := map[string]any{"model": r.Model, "input": text, "questions": decisions.Questions(r.Questions)}
-	if len(r.Images) > 0 {
+	if len(r.Images)+len(r.Files) > 0 {
 		var parts []any
+		for _, f := range r.Files {
+			kind := "document"
+			if transport.IsAudio(f) {
+				kind = "audio"
+			} else if transport.IsVideo(f) {
+				kind = "video"
+			}
+			parts = append(parts, map[string]any{"type": kind, "mime_type": f.MIME, "data": base64.StdEncoding.EncodeToString(f.Data)})
+		}
 		for _, img := range r.Images {
 			parts = append(parts, map[string]any{"type": "image", "mime_type": img.MIME, "data": base64.StdEncoding.EncodeToString(img.Data)})
 		}

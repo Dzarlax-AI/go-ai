@@ -12,7 +12,7 @@ Construct a provider with `openai.New`, `gemini.New`, `anthropic.New`, `xai.New`
 
 `Config.APIKey` is required; the library does not load environment variables. `Config.HTTPClient` and `Config.BaseURL` are optional. BaseURL is the API collection, not a per-model template: OpenAI ends in `/v1`, Gemini in `/v1beta/models` (or another version's `/models`), Claude in `/v1`, xAI in `/v1`, OpenRouter in `/api/v1`, TypeSafe in `/v1`. The default client has a 10-minute timeout, because reasoning models can take minutes to answer; set a context deadline or supply your own client for shorter limits.
 
-Each call performs at most one HTTP attempt and does not follow redirects or retry. Callers own retry policy, application-level validation, and safe handling of generated text. Request and response bodies are bounded to 8 MiB and 2 MiB respectively. Errors do not include upstream bodies, messages or transport URLs. OpenRouter and the Responses API can report failures inside an HTTP 200 body; these become the same `http` errors with the reported or equivalent status. HTTP 408, 429 and 5xx are marked retryable.
+Each call performs at most one HTTP attempt and does not follow redirects or retry. Callers own retry policy, application-level validation, and safe handling of generated text. Request and response bodies are bounded to 32 MiB and 2 MiB respectively. Errors do not include upstream bodies, messages or transport URLs. OpenRouter and the Responses API can report failures inside an HTTP 200 body; these become the same `http` errors with the reported or equivalent status. HTTP 408, 429 and 5xx are marked retryable.
 
 `Error.Code` classifies `http` errors with a fixed value: `context_length`, `invalid_history`, `invalid_schema`, `invalid_request`, `quota`, `rate_limit`, `auth`, `permission`, `not_found`, `content_policy`, `request_too_large`, `timeout`, `overloaded` or `server`. It is chosen from the status and known provider identifiers and phrases, never copied from upstream text. Some providers signal a cause only in the message wording, so a specific code is a hint and an unrecognized cause falls back to the status. `quota` errors with HTTP 429 are still marked retryable; check the code before retrying.
 
@@ -69,7 +69,7 @@ resp, err := decider.Decide(ctx, ai.DecisionRequest{
 })
 ```
 
-- The input is text (`Input`) or a JSON object or array (`Data`), with up to 8 images. Questions are `yes_no`, `choice` (2–255 options) or `score` (2–10 levels from low to high).
+- The input is text (`Input`) or a JSON object or array (`Data`), with up to 8 images. `Files` work with Gemini only and are `unsupported` elsewhere. Questions are `yes_no`, `choice` (2–255 options) or `score` (2–10 levels from low to high).
 - `Decisions` follow the order of the questions. A `Refused` decision is not a "no", and a missing or impossible answer is an `invalid_response` error. A request that Gemini blocks returns every question as refused.
 - Tune thresholds for each model. Providers define `Confidence` differently, and `gemini-decision-1` never reports a yes/no probability outside 0.01–0.99, so a check such as `> 0.99` never fires. Pin a versioned Jev model instead of an alias, because probabilities shift between versions.
 - TypeSafe puts images and long input behind "danger zone" headers. The library sends them only with `typesafe.NewWithOptions(cfg, typesafe.Options{AllowImages: true, LongContext: true})`; images are otherwise `unsupported`. Jev and OpenRouter take PNG and JPEG only.
@@ -77,9 +77,9 @@ resp, err := decider.Decide(ctx, ai.DecisionRequest{
 
 These clients follow the providers' documentation and have not been verified against live requests.
 
-## Images
+## Images and files
 
-Attach images to a user message with `Images`. `Data` is the raw file (the library encodes it for each provider); `MIME` is `image/jpeg`, `image/png`, `image/webp` or `image/gif` (Grok has no GIF support and returns `unsupported`). A request takes at most 8 images, only on user messages (text may be empty), and the whole request must stay under 8 MiB after base64 encoding, so downscale large photos first.
+Attach images to a user message with `Images`. `Data` is the raw file (the library encodes it for each provider); `MIME` is `image/jpeg`, `image/png`, `image/webp` or `image/gif` (Grok has no GIF support and returns `unsupported`). A message with attachments may have no text. A request takes at most 8 images and 8 files, and must stay under 32 MiB after base64 encoding, which adds a third. Providers and models may set lower limits.
 
 ```go
 photo, _ := os.ReadFile("receipt.jpg")
@@ -92,6 +92,18 @@ resp, err := provider.Generate(ctx, ai.Request{
 	}},
 })
 ```
+
+`Files` attaches documents, recordings and videos the same way: `ai.File{Name, MIME, Data}`, with an optional name. A tool result can also carry `Images` and PDF `Files` for the model to look at.
+
+| Input | OpenAI | Gemini | Claude | xAI | OpenRouter |
+|---|---|---|---|---|---|
+| `application/pdf` | yes | yes | yes | no | yes |
+| `audio/mpeg`, `audio/wav` | yes | yes | no | no | yes |
+| `video/mp4`, `video/webm` | no | yes | no | no | yes |
+| images and PDF in tool results | yes | Gemini 3 and later, no GIF | yes | no | no |
+| audio and video in tool results | no | no | no | no | no |
+
+"No" means that the provider's documentation does not describe an inline form; the library returns `unsupported` before any request. OpenAI and Gemini do document some media in tool results, which the library does not support yet. The model must accept the input too: whether it does is not checked locally. OpenRouter converts PDFs for models that cannot read them, possibly with a paid OCR engine. These encodings follow the documentation and have not been verified against live requests.
 
 ## Reasoning
 

@@ -16,7 +16,8 @@ import (
 	"time"
 )
 
-const MaxRequest = 8 << 20
+// MaxRequest bounds the serialized request, with attachments in base64.
+const MaxRequest = 32 << 20
 const MaxResponse = 2 << 20
 
 // defaultTimeout applies when the caller supplies no HTTP client. Reasoning models can take minutes to answer.
