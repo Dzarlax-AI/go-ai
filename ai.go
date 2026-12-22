@@ -22,6 +22,7 @@ type Request struct {
 	// Instructions; the two are joined by a blank line. Providers with explicit prompt caching (Anthropic) mark the
 	// prefix up to it, and the conversation, as cacheable; the others send the joined text as one system prompt and
 	// rely on their automatic prefix caching; OpenRouter marks it for models that cache only on request (Claude, Qwen).
+	// The text of a lone Prompt is not marked, because a one-off question would pay for a cache write that nothing reads.
 	// Leave it empty to send no cache marks.
 	StableInstructions string
 	Messages           []Message

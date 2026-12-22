@@ -94,15 +94,25 @@ func TestToolLoopReplaysReasoning(t *testing.T) {
 }
 
 func TestUsageReasoningIsSubsetOfOutput(t *testing.T) {
-	for _, c := range []struct{ total, output int }{{151, 119}, {41, 9}} {
-		b, _ := json.Marshal(c.total)
-		f := &fake{resp: strings.TrimSuffix(ok, "}") + `,"usage":{"input_tokens":32,"output_tokens":9,"total_tokens":` + string(b) + `,"output_tokens_details":{"reasoning_tokens":110}}}`}
-		if c.total == 41 { // reasoning already inside output
-			f.resp = strings.Replace(f.resp, `"reasoning_tokens":110`, `"reasoning_tokens":4`, 1)
-		}
+	n := func(i int) *int { return &i }
+	for name, c := range map[string]struct {
+		usage  string
+		output *int
+	}{
+		"separate":     {`"input_tokens":32,"output_tokens":9,"total_tokens":151,"output_tokens_details":{"reasoning_tokens":110}`, n(119)},
+		"included":     {`"input_tokens":32,"output_tokens":9,"total_tokens":41,"output_tokens_details":{"reasoning_tokens":4}`, n(9)},
+		"no total":     {`"input_tokens":32,"output_tokens":9,"output_tokens_details":{"reasoning_tokens":110}`, nil},
+		"no input":     {`"output_tokens":9,"total_tokens":151,"output_tokens_details":{"reasoning_tokens":110}`, nil},
+		"inconsistent": {`"input_tokens":32,"output_tokens":9,"total_tokens":99,"output_tokens_details":{"reasoning_tokens":110}`, nil},
+		"no reasoning": {`"output_tokens":9`, n(9)},
+	} {
+		f := &fake{resp: strings.TrimSuffix(ok, "}") + `,"usage":{` + c.usage + `}}`}
 		out, err := gen(f, ai.Request{Prompt: "x"})
-		if err != nil || *out.Usage.OutputTokens != c.output {
-			t.Fatalf("%v %+v", err, out.Usage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.Usage.OutputTokens; (got == nil) != (c.output == nil) || (got != nil && *got != *c.output) {
+			t.Fatalf("%s: %+v", name, out.Usage)
 		}
 	}
 }

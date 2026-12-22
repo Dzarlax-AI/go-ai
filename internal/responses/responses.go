@@ -190,8 +190,8 @@ type usage struct {
 	} `json:"output_tokens_details"`
 }
 
-// parse converts usage. With separateReasoning, reasoning tokens are added to the output count when the reported total
-// shows that the provider counted them separately, so ReasoningTokens stays a subset of OutputTokens.
+// parse converts usage. ReasoningTokens must be a subset of OutputTokens, but with separateReasoning the provider may
+// count them outside the output. The reported total shows which it is; without that evidence the output is unknown.
 func (u *usage) parse(separateReasoning bool) ai.Usage {
 	out := ai.Usage{TotalTokens: u.Total, InputTokens: u.Input, OutputTokens: u.Output}
 	if u.InputDetails != nil {
@@ -201,10 +201,19 @@ func (u *usage) parse(separateReasoning bool) ai.Usage {
 	if u.OutputDetails != nil {
 		out.ReasoningTokens = u.OutputDetails.Reasoning
 	}
-	if separateReasoning && out.ReasoningTokens != nil && u.Total != nil && u.Input != nil && u.Output != nil &&
-		*u.Input+*u.Output+*out.ReasoningTokens == *u.Total {
-		n := *u.Output + *out.ReasoningTokens
-		out.OutputTokens = &n
+	if !separateReasoning || u.Output == nil || out.ReasoningTokens == nil || *out.ReasoningTokens == 0 {
+		return out
+	}
+	reasoning := *out.ReasoningTokens
+	out.OutputTokens = nil
+	if u.Total != nil && u.Input != nil {
+		switch *u.Total - *u.Input {
+		case *u.Output:
+			out.OutputTokens = u.Output
+		case *u.Output + reasoning:
+			n := *u.Output + reasoning
+			out.OutputTokens = &n
+		}
 	}
 	return out
 }

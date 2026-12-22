@@ -12,17 +12,22 @@ import (
 
 type state struct {
 	Provider string          `json:"provider"`
+	Prefix   string          `json:"prefix,omitempty"`
 	Data     json.RawMessage `json:"data"`
 }
 
 // WrapState tags provider data so it is only replayed to the provider that produced it. HTML escaping is disabled so
 // the provider's bytes, including tool arguments, survive unchanged.
-func WrapState(provider string, data any) json.RawMessage {
+func WrapState(provider string, data any) json.RawMessage { return WrapBoundState(provider, "", data) }
+
+// WrapBoundState is WrapState for data that is valid only after the request prefix that the fingerprint identifies.
+// The prefix sits next to the data, so versions that do not know it still read the data.
+func WrapBoundState(provider, prefix string, data any) json.RawMessage {
 	b, err := marshalRaw(data)
 	if err != nil {
 		return nil
 	}
-	out, err := marshalRaw(state{Provider: provider, Data: b})
+	out, err := marshalRaw(state{Provider: provider, Prefix: prefix, Data: b})
 	if err != nil {
 		return nil
 	}
@@ -41,14 +46,20 @@ func marshalRaw(v any) (json.RawMessage, error) {
 
 // UnwrapState returns the provider's data from raw, or false if raw is absent, malformed or belongs to another provider.
 func UnwrapState(provider string, raw json.RawMessage) (json.RawMessage, bool) {
+	data, _, ok := UnwrapBoundState(provider, raw)
+	return data, ok
+}
+
+// UnwrapBoundState is UnwrapState that also returns the prefix fingerprint, or "" if none was recorded.
+func UnwrapBoundState(provider string, raw json.RawMessage) (json.RawMessage, string, bool) {
 	if len(raw) == 0 {
-		return nil, false
+		return nil, "", false
 	}
 	var s state
 	if json.Unmarshal(raw, &s) != nil || s.Provider != provider || len(s.Data) == 0 {
-		return nil, false
+		return nil, "", false
 	}
-	return s.Data, true
+	return s.Data, s.Prefix, true
 }
 
 // SameTurn reports whether text and calls, decoded from saved state, still match the message the caller sent back.

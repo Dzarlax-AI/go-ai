@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -97,9 +99,6 @@ func Schema(raw json.RawMessage, d Dialect) (map[string]any, error) {
 	if _, ok := root["$ref"]; ok {
 		return nil, errors.New("root must not be a reference")
 	}
-	if n.NoRecursion && recursive(root, n.defs) {
-		return nil, errors.New("recursive schema")
-	}
 	if err := n.normalize(root, 0); err != nil {
 		return nil, err
 	}
@@ -112,6 +111,10 @@ func Schema(raw json.RawMessage, d Dialect) (map[string]any, error) {
 			return nil, err
 		}
 	}
+	// Checked after normalization, which drops defaults: their values are data, not schemas.
+	if n.NoRecursion && recursive(root, n.defs) {
+		return nil, errors.New("recursive schema")
+	}
 	if d.Closed && root["type"] != "object" {
 		return nil, errors.New("root must be object")
 	}
@@ -121,7 +124,7 @@ func Schema(raw json.RawMessage, d Dialect) (map[string]any, error) {
 	return root, nil
 }
 
-// recursive reports whether any schema can reach itself through references.
+// recursive reports whether any schema can reach itself through references. The schemas must be normalized.
 func recursive(root map[string]any, defs map[string]any) bool {
 	const visiting, done = 1, 2
 	state := map[string]int{}
@@ -139,7 +142,10 @@ func recursive(root map[string]any, defs map[string]any) bool {
 					return true
 				}
 			}
-			for _, c := range x {
+			for k, c := range x {
+				if _, values := c.([]any); k == "enum" && values {
+					continue // values, not schemas; a property named "enum" holds an object instead
+				}
 				if walk(c) {
 					return true
 				}
@@ -398,9 +404,18 @@ func (n *normalizer) constraints(m map[string]any, typ string) error {
 			if !ok {
 				return errors.New("invalid limit")
 			}
-			i, err := num.Int64()
-			if err != nil || i < 0 || (k == "minItems" && n.MaxMinItems > 0 && i > int64(n.MaxMinItems)) {
+			i, ok := integral(num)
+			if !ok || i < 0 || (k == "minItems" && n.MaxMinItems > 0 && i > int64(n.MaxMinItems)) {
 				return errors.New("invalid limit")
+			}
+			m[k] = json.Number(strconv.FormatInt(i, 10))
+		case "multipleOf":
+			num, ok := v.(json.Number)
+			if !ok {
+				return errors.New("invalid multipleOf")
+			}
+			if f, err := num.Float64(); err != nil || f <= 0 {
+				return errors.New("invalid multipleOf")
 			}
 		default:
 			if _, ok := v.(json.Number); !ok {
@@ -409,6 +424,18 @@ func (n *normalizer) constraints(m map[string]any, typ string) error {
 		}
 	}
 	return nil
+}
+
+// integral returns the value of a JSON number that is an integer in any notation, such as 1, 1.0 or 1e0.
+func integral(num json.Number) (int64, bool) {
+	if i, err := num.Int64(); err == nil {
+		return i, true
+	}
+	f, err := num.Float64()
+	if err != nil || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
+		return 0, false
+	}
+	return int64(f), true
 }
 
 // scalarType is the JSON Schema type of a decoded constant, or nil if it is not a scalar.

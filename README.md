@@ -69,7 +69,7 @@ Unsupported request features return an error with Kind `unsupported` before any 
 
 - **Claude** uses API version `2026-10-21`, on which every model rejects `temperature`, so `Temperature` is unsupported. Claude requires an output limit; without `MaxOutputTokens` the library sends 32000. Thinking counts toward the limit, so raise it (up to 128000 on current models) for `xhigh` and `max`. Usage input includes cache reads and writes; the total is unknown. The request ID comes from the `request-id` header.
 - Keep `Tools` on every request whose history contains tool calls: Claude and OpenRouter validate tool history against the declared tools.
-- **xAI** follows its documentation and has not been verified against a live request. The default endpoint is `https://api.grok.com/v1`. Its output limit excludes reasoning tokens. If it reports reasoning outside output tokens, the library adds it, so reasoning stays a subset of output.
+- **xAI** follows its documentation and has not been verified against a live request. The default endpoint is `https://api.grok.com/v1`. Its output limit excludes reasoning tokens. If it reports reasoning outside output tokens, the library adds it, so reasoning stays a subset of output; if the reported total does not show which it is, output is unknown.
 - **OpenRouter** accepts model IDs such as `vendor/model` and `vendor/model:variant`. With `StableInstructions`, the library marks the prompt cache for `anthropic/` and `qwen/` models, which cache only on request. Its request ID is the response `id` when no header is present.
 - **Gemini** field names `toolConfig.functionCallingConfig` and `thinkingBudget: 0` follow the published generateContent reference and have not been verified against a live request by this library's tests.
 

@@ -193,7 +193,7 @@ func (c *Client) Generate(ctx context.Context, r ai.Request) (ai.Response, error
 		out.Status = ai.Complete
 		out.Text = text
 		out.ToolCalls = calls
-		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapState(name, savedTurn{Prefix: prefix.sum(), Content: v.Content})}
+		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapBoundState(name, prefix.sum(), v.Content)}
 	default:
 		out.Status = ai.Incomplete
 		if v.StopReason == "max_tokens" {

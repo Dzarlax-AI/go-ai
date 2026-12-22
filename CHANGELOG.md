@@ -13,7 +13,7 @@
 
 ### Fixed
 
-- Claude conversations no longer fail with HTTP 400 when instructions, tools or earlier messages change: reasoning that no longer matches its prefix is left out on replay. The format of Claude `Message.State` changed; State saved by earlier versions still works, but earlier versions ignore the new State.
+- Claude conversations no longer fail with HTTP 400 when instructions, tools or earlier messages change: reasoning that no longer matches its prefix is left out on replay. Claude `Message.State` gains a prefix fingerprint; it stays compatible with earlier versions in both directions.
 - OpenAI responses with status `failed` keep their cause and retryability instead of becoming `invalid_response`.
 - Gemini reports reasoning and output tokens when the output limit ends a response before any answer.
 - Claude and Qwen models through OpenRouter use prompt caching with `StableInstructions`.

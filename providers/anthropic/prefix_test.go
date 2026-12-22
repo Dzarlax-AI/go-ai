@@ -130,3 +130,19 @@ func TestUsageDetails(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// v0.4 reads State as {"provider", "data": [blocks]}; new State keeps that shape, so a rollback does not lose thinking.
+func TestStateIsReadableByEarlierVersions(t *testing.T) {
+	f := &rt{resp: thinkingTurn("SIG1", "t1")}
+	resp, err := gen(t, f, ai.Request{Prompt: "go", Tools: []ai.Tool{{Name: "look"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old struct {
+		Provider string            `json:"provider"`
+		Data     []json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(resp.Message.State, &old); err != nil || old.Provider != name || len(old.Data) != 2 {
+		t.Fatalf("%v %s", err, resp.Message.State)
+	}
+}

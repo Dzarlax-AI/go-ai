@@ -15,28 +15,20 @@ import (
 // changes, current models reject the block with HTTP 400. State therefore records a fingerprint of the prefix, and
 // thinking whose prefix changed is left out on replay.
 
-// savedTurn is the State of an assistant turn. State written before v0.5 is the bare content array, without Prefix.
+// savedTurn is the replayable form of an assistant turn. Prefix is empty in State written before v0.5.
 type savedTurn struct {
-	Prefix  string            `json:"prefix"`
-	Content []json.RawMessage `json:"content"`
-}
-
-func decodeTurn(data json.RawMessage) (savedTurn, bool) {
-	var t savedTurn
-	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
-		return t, json.Unmarshal(data, &t.Content) == nil
-	}
-	return t, json.Unmarshal(data, &t) == nil && len(t.Content) > 0
+	Prefix  string
+	Content []json.RawMessage
 }
 
 // replayed returns the saved turn of an assistant message if its content still matches the message.
 func replayed(m ai.Message) (savedTurn, bool) {
-	data, ok := transport.UnwrapState(name, m.State)
+	data, prefix, ok := transport.UnwrapBoundState(name, m.State)
 	if !ok {
 		return savedTurn{}, false
 	}
-	turn, ok := decodeTurn(data)
-	if !ok {
+	turn := savedTurn{Prefix: prefix}
+	if json.Unmarshal(data, &turn.Content) != nil {
 		return savedTurn{}, false
 	}
 	text, calls, valid := parseContent(turn.Content)
