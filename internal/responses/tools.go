@@ -28,7 +28,11 @@ func (api API) providerTool(t ai.ProviderTool) map[string]any {
 		}
 		return tool
 	}
-	tool := map[string]any{"type": string(t.Type)}
+	kind := string(t.Type)
+	if s, ok := api.ToolTypes[t.Type]; ok {
+		kind = s
+	}
+	tool := map[string]any{"type": kind}
 	if len(t.AllowedDomains) > 0 {
 		tool["filters"] = map[string]any{"allowed_domains": t.AllowedDomains}
 	} else if len(t.BlockedDomains) > 0 {

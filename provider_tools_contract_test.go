@@ -44,6 +44,7 @@ func TestCitations(t *testing.T) {
 		{"openrouter", openRouterSearch, []ai.Citation{{URL: "https://a.example", Title: "A", CitedText: "src", Start: 5, End: 8}}},
 		{"openai", openAISearch, []ai.Citation{{URL: "https://a.example", Title: "A", Start: 8, End: 11}, {URL: "https://b.example"}}},
 		{"xai", openAISearch, []ai.Citation{{URL: "https://a.example", Title: "A", Start: 8, End: 11}, {URL: "https://b.example"}}},
+		{"deepseek", openAISearch, []ai.Citation{{URL: "https://a.example", Title: "A", Start: 8, End: 11}, {URL: "https://b.example"}}},
 		// A passage of the second part, one that moved, and one that is not there.
 		{"gemini", `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"thought","thought":true},{"text":"é "},{"text":"yes"}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"u"}}],
 		 "groundingSupports":[{"segment":{"partIndex":2,"startIndex":0,"endIndex":3,"text":"yes"},"groundingChunkIndices":[0,9]},{"segment":{"partIndex":7,"startIndex":90,"endIndex":93,"text":"yes"},"groundingChunkIndices":[0]},
@@ -83,7 +84,7 @@ func TestProviderTools(t *testing.T) {
 		tool ai.ProviderTool
 		want map[string]string // the encoded tool; absent means unsupported
 	}{
-		{"search", search, map[string]string{"openai": `{"type":"web_search"}`, "xai": `{"type":"web_search"}`, "gemini": `{"googleSearch":{}}`,
+		{"search", search, map[string]string{"deepseek": `{"type":"deepseek_web_search"}`, "openai": `{"type":"web_search"}`, "xai": `{"type":"web_search"}`, "gemini": `{"googleSearch":{}}`,
 			"anthropic": `{"type":"web_search_20250305","name":"web_search"}`, "openrouter": `{"type":"openrouter:web_search"}`}},
 		{"allowed", allowed, map[string]string{"openai": `{"type":"web_search","filters":{"allowed_domains":["a.example"]}}`, "xai": `{"type":"web_search","filters":{"allowed_domains":["a.example"]}}`,
 			"anthropic": `{"type":"web_search_20250305","name":"web_search","allowed_domains":["a.example"]}`, "openrouter": `{"type":"openrouter:web_search","parameters":{"allowed_domains":["a.example"]}}`}},
@@ -91,7 +92,7 @@ func TestProviderTools(t *testing.T) {
 			"anthropic": `{"type":"web_search_20250305","name":"web_search","blocked_domains":["a.example"]}`, "openrouter": `{"type":"openrouter:web_search","parameters":{"excluded_domains":["a.example"]}}`}},
 		{"six domains", six, map[string]string{"openai": `{"type":"web_search","filters":{"allowed_domains":` + sixDomains + `}}`,
 			"anthropic": `{"type":"web_search_20250305","name":"web_search","allowed_domains":` + sixDomains + `}`, "openrouter": `{"type":"openrouter:web_search","parameters":{"allowed_domains":` + sixDomains + `}}`}},
-		{"fetch", fetch, map[string]string{"gemini": `{"urlContext":{}}`, "anthropic": `{"type":"web_fetch_20250910","name":"web_fetch"}`}},
+		{"fetch", fetch, map[string]string{"deepseek": `{"type":"deepseek_read_url"}`, "gemini": `{"urlContext":{}}`, "anthropic": `{"type":"web_fetch_20250910","name":"web_fetch"}`}},
 		{"fetch allowed", fetchAllowed, map[string]string{"anthropic": `{"type":"web_fetch_20250910","name":"web_fetch","allowed_domains":["a.example"]}`}},
 		{"code", code, map[string]string{"openai": `{"type":"code_interpreter","container":{"type":"auto"}}`, "xai": `{"type":"code_interpreter"}`, "gemini": `{"codeExecution":{}}`,
 			"anthropic": `{"type":"code_execution_20250825","name":"code_execution"}`}},
@@ -100,7 +101,7 @@ func TestProviderTools(t *testing.T) {
 			"xai":       `{"type":"mcp","server_label":"docs","server_url":"https://mcp.example/sse","authorization":"tok","allowed_tools":["find"]}`,
 			"anthropic": `{"type":"mcp_toolset","mcp_server_name":"docs","default_config":{"enabled":false},"configs":{"find":{"enabled":true}}}`}},
 	} {
-		for _, provider := range []string{"openai", "xai", "gemini", "anthropic", "openrouter"} {
+		for _, provider := range []string{"openai", "xai", "deepseek", "gemini", "anthropic", "openrouter"} {
 			ex := &exchange{reply: "{}"}
 			_, err := generator(provider, ex.config("")).Generate(context.Background(), ai.Request{Model: "m", Prompt: "x", Tools: []ai.Tool{{Name: "look"}}, ProviderTools: []ai.ProviderTool{c.tool}})
 			want, ok := c.want[provider]
@@ -222,9 +223,10 @@ func TestProviderToolSize(t *testing.T) {
 		plain  string
 		events []string
 	}{
-		"openai": {responses, []string{`{"type":"response.completed","response":` + responses + `}`}},
-		"xai":    {responses, []string{`{"type":"response.completed","response":` + responses + `}`}},
-		"gemini": {`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"toolResponse":{"x":"` + big + `"}},{"text":"ok"}]}}]}`, nil},
+		"openai":   {responses, []string{`{"type":"response.completed","response":` + responses + `}`}},
+		"xai":      {responses, []string{`{"type":"response.completed","response":` + responses + `}`}},
+		"deepseek": {responses, []string{`{"type":"response.completed","response":` + responses + `}`}},
+		"gemini":   {`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"toolResponse":{"x":"` + big + `"}},{"text":"ok"}]}}]}`, nil},
 		"openrouter": {`{"choices":[{"finish_reason":"stop","message":{"content":"ok","annotations":[{"type":"file","x":"` + big + `"}]}}]}`,
 			[]string{`{"choices":[{"delta":{"content":"ok","annotations":[{"type":"file","x":"` + big + `"}]},"finish_reason":"stop"}]}`, `[DONE]`}},
 		"anthropic": {`{"stop_reason":"end_turn","content":[{"type":"server_tool_use","id":"s1","name":"web_search","input":{}},` + claude + `,{"type":"text","text":"ok"}]}`, []string{
@@ -249,8 +251,9 @@ func TestProviderToolSize(t *testing.T) {
 // TestProviderToolReplay: what the provider's tools left in an answer goes back unchanged.
 func TestProviderToolReplay(t *testing.T) {
 	for provider, c := range map[string]struct{ reply, field, item string }{
-		"openai": {openAISearch, "input", `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"é"}}`},
-		"xai":    {openAISearch, "input", `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"é"}}`},
+		"openai":   {openAISearch, "input", `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"é"}}`},
+		"xai":      {openAISearch, "input", `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"é"}}`},
+		"deepseek": {openAISearch, "input", `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"é"}}`},
 		"gemini": {`{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"toolCall":{"toolType":"GOOGLE_SEARCH","id":"t1"},"thoughtSignature":"s"},{"toolResponse":{"id":"t1"}},{"text":"yes"}]}}]}`, "contents",
 			`{"toolCall":{"toolType":"GOOGLE_SEARCH","id":"t1"},"thoughtSignature":"s"}`},
 	} {
@@ -350,7 +353,7 @@ func TestClaudePause(t *testing.T) {
 	_, _ = ask(`{}`, user, paused.Message, cut.Message, user)
 	expect("cut off after a pause", "", "u(text) a(text) u(text)")
 	// Other providers leave the empty pause out as well.
-	for _, provider := range []string{"openai", "xai", "gemini", "openrouter"} {
+	for _, provider := range []string{"openai", "xai", "deepseek", "gemini", "openrouter"} {
 		z := &exchange{reply: "{}"}
 		_, _ = generator(provider, z.config("")).Generate(ctx, ai.Request{Model: "m", Messages: []ai.Message{user, paused.Message, final.Message, user}})
 		var body map[string][]json.RawMessage

@@ -1,5 +1,6 @@
 // Package models is a small catalog of the limits, input kinds, reasoning
-// efforts and provider tools of models from OpenAI, Gemini, Anthropic, xAI and TypeSafe.
+// efforts and provider tools of models from OpenAI, Gemini, Anthropic, xAI,
+// DeepSeek and TypeSafe.
 //
 // The table is maintained by hand from provider documentation and may be out of
 // date; [Updated] says when it was last checked. The providers in this library
@@ -150,6 +151,9 @@ var table = []Info{
 	{Provider: "xai", Model: "grok-4.3", ContextTokens: tokens(1_000_000), MaxOutputTokens: nil, Inputs: []Input{InputText, InputImage}, Efforts: []ai.Effort{ai.EffortNone, ai.EffortLow, ai.EffortMedium, ai.EffortHigh, ai.EffortXHigh}, Tools: nil},
 	{Provider: "xai", Model: "grok-4.20-0309-reasoning", ContextTokens: tokens(1_000_000), MaxOutputTokens: nil, Inputs: []Input{InputText, InputImage}, Efforts: nil, Tools: nil},
 	{Provider: "xai", Model: "grok-4.20-0309-non-reasoning", ContextTokens: tokens(1_000_000), MaxOutputTokens: nil, Inputs: []Input{InputText, InputImage}, Efforts: []ai.Effort{}, Tools: nil},
+	// deepseek
+	{Provider: "deepseek", Model: "deepseek-flash", ContextTokens: tokens(1_048_576), MaxOutputTokens: tokens(393_216), Inputs: []Input{InputText, InputImage}, Efforts: []ai.Effort{ai.EffortNone, ai.EffortLow, ai.EffortHigh, ai.EffortMax}, Tools: []ai.ProviderToolType{ai.ProviderWebSearch, ai.ProviderWebFetch}},
+	{Provider: "deepseek", Model: "deepseek-v4-pro", ContextTokens: tokens(1_048_576), MaxOutputTokens: tokens(393_216), Inputs: []Input{InputText}, Efforts: []ai.Effort{ai.EffortNone, ai.EffortLow, ai.EffortHigh, ai.EffortMax}, Tools: []ai.ProviderToolType{ai.ProviderWebSearch}},
 	// typesafe
 	{Provider: "typesafe", Model: "jev-1.13.0", ContextTokens: tokens(64_000), MaxOutputTokens: nil, Inputs: []Input{InputText, InputImage}, Efforts: nil, Tools: nil},
 	{Provider: "typesafe", Model: "jev-1.14.0", ContextTokens: tokens(64_000), MaxOutputTokens: nil, Inputs: []Input{InputText, InputImage}, Efforts: nil, Tools: nil},

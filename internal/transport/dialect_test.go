@@ -7,17 +7,17 @@ import (
 
 func TestDialects(t *testing.T) {
 	prop := func(s string) string { return `{"type":"object","properties":{"a":` + s + `},"required":["a"]}` }
-	all := map[string]Dialect{"openai": OpenAISchema, "claude": ClaudeSchema, "gemini": GeminiSchema, "xai": XAISchema}
+	all := map[string]Dialect{"openai": OpenAISchema, "claude": ClaudeSchema, "gemini": GeminiSchema, "xai": XAISchema, "deepseek": DeepSeekSchema}
 	cases := []struct {
 		name, schema string
 		accept       string
 	}{
-		{"minimum", prop(`{"type":"integer","minimum":1}`), "openai gemini xai"},
-		{"multipleOf", prop(`{"type":"number","multipleOf":2}`), "openai"},
+		{"minimum", prop(`{"type":"integer","minimum":1}`), "openai gemini xai deepseek"},
+		{"multipleOf", prop(`{"type":"number","multipleOf":2}`), "openai deepseek"},
 		{"multipleOf zero", prop(`{"type":"number","multipleOf":0}`), ""},
 		{"multipleOf negative", prop(`{"type":"number","multipleOf":-2}`), ""},
-		{"negative minimum", prop(`{"type":"number","minimum":-2}`), "openai gemini xai"},
-		{"pattern", prop(`{"type":"string","pattern":"^a$"}`), "openai claude xai"},
+		{"negative minimum", prop(`{"type":"number","minimum":-2}`), "openai gemini xai deepseek"},
+		{"pattern", prop(`{"type":"string","pattern":"^a$"}`), "openai claude xai deepseek"},
 		{"maxLength", prop(`{"type":"string","maxLength":3}`), "openai xai"},
 		{"date", prop(`{"type":"string","format":"date"}`), "openai claude gemini xai"},
 		{"uri", prop(`{"type":"string","format":"uri"}`), "claude xai"},
@@ -28,14 +28,14 @@ func TestDialects(t *testing.T) {
 		{"maxItems 2e0", prop(`{"type":"array","items":{"type":"string"},"maxItems":2e0}`), "openai gemini xai"},
 		{"minItems 1.5", prop(`{"type":"array","items":{"type":"string"},"minItems":1.5}`), ""},
 		{"minItems huge", prop(`{"type":"array","items":{"type":"string"},"minItems":1e999999999}`), ""},
-		{"ref in default", `{"type":"object","properties":{},"default":{"$ref":"#"}}`, "openai claude gemini xai"},
-		{"ref in enum value", prop(`{"type":"object","properties":{},"enum":[{"$ref":"#"}]}`), "openai claude gemini xai"},
-		{"recursion under a property named enum", prop(`{"type":"object","properties":{"enum":{"type":"array","items":{"$ref":"#"}}}}`), "openai gemini xai"},
+		{"ref in default", `{"type":"object","properties":{},"default":{"$ref":"#"}}`, "openai claude gemini xai deepseek"},
+		{"ref in enum value", prop(`{"type":"object","properties":{},"enum":[{"$ref":"#"}]}`), "openai claude gemini xai deepseek"},
+		{"recursion under a property named enum", prop(`{"type":"object","properties":{"enum":{"type":"array","items":{"$ref":"#"}}}}`), "openai gemini xai deepseek"},
 		{"wrong type", prop(`{"type":"string","minimum":1}`), ""},
 		{"bad value", prop(`{"type":"array","items":{"type":"string"},"minItems":-1}`), ""},
-		{"ref", `{"type":"object","properties":{"a":{"$ref":"#/$defs/p"},"b":{"$ref":"#/$defs/p"}},"$defs":{"p":{"type":"string"}}}`, "openai claude gemini xai"},
-		{"recursive def", `{"type":"object","properties":{"a":{"$ref":"#/$defs/n"}},"$defs":{"n":{"type":"object","properties":{"next":{"$ref":"#/$defs/n"}}}}}`, "openai gemini xai"},
-		{"recursive root", prop(`{"type":"array","items":{"$ref":"#"}}`), "openai gemini xai"},
+		{"ref", `{"type":"object","properties":{"a":{"$ref":"#/$defs/p"},"b":{"$ref":"#/$defs/p"}},"$defs":{"p":{"type":"string"}}}`, "openai claude gemini xai deepseek"},
+		{"recursive def", `{"type":"object","properties":{"a":{"$ref":"#/$defs/n"}},"$defs":{"n":{"type":"object","properties":{"next":{"$ref":"#/$defs/n"}}}}}`, "openai gemini xai deepseek"},
+		{"recursive root", prop(`{"type":"array","items":{"$ref":"#"}}`), "openai gemini xai deepseek"},
 		{"missing def", prop(`{"$ref":"#/$defs/none"}`), ""},
 		{"external ref", prop(`{"$ref":"https://example.invalid/s"}`), ""},
 		{"ref sibling", `{"type":"object","properties":{"a":{"$ref":"#/$defs/p","type":"string"}},"$defs":{"p":{"type":"string"}}}`, ""},

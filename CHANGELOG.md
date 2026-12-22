@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (v0.10.0)
+
+### Added
+
+- Provider `deepseek`: text, streaming, structured output, conversations, tools, reasoning, images, web search and link reading through DeepSeek's Responses API, with options for its content review and user separation.
+- `deepseek-flash` and `deepseek-v4-pro` in the `models` catalog.
+
+### Changed
+
+- The message `Content Exists Risk` is classified as `content_policy`.
+
 ## Unreleased (v0.9.0)
 
 ### Added

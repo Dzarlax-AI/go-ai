@@ -1,16 +1,16 @@
 # go-ai
 
-A small, provider-neutral Go library for text, structured JSON, conversations, tool calling and embeddings with OpenAI Responses, Gemini generateContent, Claude Messages, xAI (Grok) Responses and OpenRouter Chat Completions. It requires Go 1.25 or later and has no external dependencies.
+A small, provider-neutral Go library for text, structured JSON, conversations, tool calling and embeddings with OpenAI Responses, Gemini generateContent, Claude Messages, xAI (Grok) Responses, DeepSeek Responses and OpenRouter Chat Completions. It requires Go 1.25 or later and has no external dependencies.
 
 ```sh
 go get github.com/Dzarlax-AI/go-ai
 ```
 
-Construct a provider with `openai.New`, `gemini.New`, `anthropic.New`, `xai.New` or `openrouter.New` and an `ai.Config`, then call `Generate` with a context and request. See the [compilable examples](examples/example_test.go) for text, structured JSON and a tool loop; they use a synthetic HTTP transport and require no API key or network access.
+Construct a provider with `openai.New`, `gemini.New`, `anthropic.New`, `xai.New`, `deepseek.New` or `openrouter.New` and an `ai.Config`, then call `Generate` with a context and request. See the [compilable examples](examples/example_test.go) for text, structured JSON and a tool loop; they use a synthetic HTTP transport and require no API key or network access.
 
 ## Configuration
 
-`Config.APIKey` is required; the library does not load environment variables. `Config.HTTPClient` and `Config.BaseURL` are optional. BaseURL is the API collection, not a per-model template: OpenAI ends in `/v1`, Gemini in `/v1beta/models` (or another version's `/models`), Claude in `/v1`, xAI in `/v1`, OpenRouter in `/api/v1`, TypeSafe in `/v1`. The default client has a 10-minute timeout, because reasoning models can take minutes to answer; set a context deadline or supply your own client for shorter limits.
+`Config.APIKey` is required; the library does not load environment variables. `Config.HTTPClient` and `Config.BaseURL` are optional. BaseURL is the API collection, not a per-model template: OpenAI ends in `/v1`, Gemini in `/v1beta/models` (or another version's `/models`), Claude in `/v1`, xAI in `/v1`, DeepSeek is `https://api.deepseek.com` without a path, OpenRouter in `/api/v1`, TypeSafe in `/v1`. The default client has a 10-minute timeout, because reasoning models can take minutes to answer; set a context deadline or supply your own client for shorter limits.
 
 Each call performs at most one HTTP attempt and does not follow redirects or retry. Callers own retry policy, application-level validation, and safe handling of generated text. Request bodies are bounded to 32 MiB and response bodies to 2 MiB (16 MiB with provider tools, 64 MiB for embeddings). Errors do not include upstream bodies, messages or transport URLs. OpenRouter and the Responses API can report failures inside an HTTP 200 body; these become the same `http` errors with the reported or equivalent status. HTTP 408, 429 and 5xx are marked retryable.
 
@@ -22,9 +22,9 @@ A request has a model and exactly one of `Prompt` (one user message) or `Message
 
 A response is complete, a refusal, or incomplete; refusal text is not exposed. `FinishReason` is the provider's raw value. `IncompleteReason` is `max_output_tokens`, `content_filter`, `paused` (see [Provider tools](#provider-tools)) or `other`, and is set only for incomplete responses. A complete response has text, tool calls, or both. `Response.Message` is the assistant turn to append to the conversation; it is empty for refusals.
 
-Message roles are `user`, `assistant` and `tool`. A tool message carries a `ToolResult` with the `CallID` of an earlier tool call and an `IsError` flag. Claude receives the flag natively; Gemini receives `{"error": ...}` instead of `{"output": ...}`; OpenAI, xAI and OpenRouter, which have no flag, receive the content as `{"error": "..."}` JSON text.
+Message roles are `user`, `assistant` and `tool`. A tool message carries a `ToolResult` with the `CallID` of an earlier tool call and an `IsError` flag. Claude receives the flag natively; Gemini receives `{"error": ...}` instead of `{"output": ...}`; OpenAI, xAI, DeepSeek and OpenRouter, which have no flag, receive the content as `{"error": "..."}` JSON text.
 
-`Message.State` is opaque provider data that must be sent back unchanged: OpenAI and xAI reasoning items and message phases, Gemini thought signatures, Claude thinking blocks, OpenRouter `reasoning_details`. Gemini 3 rejects function-calling history without its signatures. Store State with the message (it is JSON-serializable) and return it as is. State is used only by the provider that produced it and only while the message's Text and ToolCalls still match it; an edited or foreign turn is rebuilt from Text and ToolCalls. A rebuilt turn has no signatures or reasoning items: OpenAI and Claude continue with less reasoning context, while Gemini 3 may reject a rebuilt function-call turn, so keep State for Gemini tool loops. OpenAI reasoning items without encrypted content cannot be replayed with `store: false` and are rebuilt the same way. Readable reasoning is never returned in response text. Unsigned reasoning text is dropped from State (Gemini thoughts, OpenRouter `reasoning.text` without a signature), but State can contain signed reasoning blocks in the exact form a provider requires them back (for example Claude models reached through OpenRouter), so treat it like the conversation itself and do not display or log it.
+`Message.State` is opaque provider data that must be sent back unchanged: OpenAI and xAI reasoning items and message phases, DeepSeek reasoning items (readable text), Gemini thought signatures, Claude thinking blocks, OpenRouter `reasoning_details`. Gemini 3 rejects function-calling history without its signatures. Store State with the message (it is JSON-serializable) and return it as is. State is used only by the provider that produced it and only while the message's Text and ToolCalls still match it; an edited or foreign turn is rebuilt from Text and ToolCalls. A rebuilt turn has no signatures or reasoning items: OpenAI and Claude continue with less reasoning context, while Gemini 3 may reject a rebuilt function-call turn, so keep State for Gemini tool loops. OpenAI reasoning items without encrypted content cannot be replayed with `store: false` and are rebuilt the same way. Readable reasoning is never returned in response text. Unsigned reasoning text is dropped from State (Gemini thoughts, OpenRouter `reasoning.text` without a signature), but State can contain signed reasoning blocks in the exact form a provider requires them back (for example Claude models reached through OpenRouter), so treat it like the conversation itself and do not display or log it.
 
 Claude binds each reasoning block to the instructions, tools and messages before it, and current models reject a request that changes them. State records a fingerprint of that prefix; when it no longer matches, the library leaves out the reasoning up to the change, so the request succeeds with less reasoning context. To keep the reasoning, send the same `StableInstructions`, `Instructions` and `Tools` for the whole conversation and put changing values such as the current time in the newest user message. State saved before v0.5 has no fingerprint and is replayed as is.
 
@@ -51,7 +51,7 @@ A stream that breaks off returns an error of kind `stream_interrupted`, which is
 
 `Tools` declares functions with a name (`[A-Za-z0-9_-]`, up to 64 characters, unique), optional description and a JSON Schema object for parameters. `ToolChoice` is `auto`, `none`, `required` or a named tool; the zero value keeps the provider default. Responses can contain several `ToolCalls`; arguments are JSON objects. Gemini may return calls without IDs: the library assigns IDs unique across responses (prefixed `local_`) and does not send them back to Gemini. The library never runs tools or loops: the caller executes calls, appends `Response.Message` and one tool message per call, and calls `Generate` again.
 
-Tool parameters are passed through unchanged after basic checks (a JSON object with `type: "object"`, size and depth limits), because tool schemas, for example from MCP servers, often use keywords structured output rejects. `Tool.Strict` requests provider-enforced arguments and applies the structured-output normalization below. Gemini has no per-tool strict mode and returns `unsupported`. Grok enforces every tool schema; `Strict` only checks locally that the schema uses keywords it enforces.
+Tool parameters are passed through unchanged after basic checks (a JSON object with `type: "object"`, size and depth limits), because tool schemas, for example from MCP servers, often use keywords structured output rejects. `Tool.Strict` requests provider-enforced arguments and applies the structured-output normalization below. Gemini and DeepSeek have no such mode here and return `unsupported`. Grok enforces every tool schema; `Strict` only checks locally that the schema uses keywords it enforces.
 
 ## Provider tools
 
@@ -68,13 +68,13 @@ for _, c := range resp.Citations {
 }
 ```
 
-| Tool | OpenAI | Gemini | Claude | xAI | OpenRouter |
-|---|---|---|---|---|---|
-| `web_search` | yes | no domain filter | yes | up to 5 domains | yes |
-| `web_fetch` | no | no domain filter | yes | no | no |
-| `code_execution` | yes | yes | yes | yes | no |
-| `x_search` | no | no | no | yes | no |
-| `mcp` | yes | no | yes (beta) | yes | no |
+| Tool | OpenAI | Gemini | Claude | xAI | OpenRouter | DeepSeek |
+|---|---|---|---|---|---|---|
+| `web_search` | yes | no domain filter | yes | up to 5 domains | yes | no domain filter |
+| `web_fetch` | no | no domain filter | yes | no | no | `deepseek-flash`, no domain filter |
+| `code_execution` | yes | yes | yes | yes | no | no |
+| `x_search` | no | no | no | yes | no | no |
+| `mcp` | yes | no | yes (beta) | yes | no | no |
 
 - **Data and cost.** Searches, fetched addresses, code and MCP calls can carry parts of the conversation to third parties, and the provider runs them without asking. Most cost extra: see the prices of [OpenAI](https://developers.openai.com/api/docs/pricing), [Gemini](https://aistudio.google.com/docs/pricing), [Claude](https://platform.claude.com/docs/en/about-claude/pricing), [xAI](https://docs.grok.com/developers/models) and [OpenRouter](https://openrouter.ai/docs). Treat what the tools return as untrusted input to the model.
 - **MCP.** The server needs an `https` URL, and `AllowedTools` is required: listing a tool approves every call to it. `AuthToken` goes to the provider.
@@ -90,7 +90,7 @@ These encodings follow the documentation and have not been verified against live
 
 ## Embeddings
 
-The OpenAI, Gemini and OpenRouter clients implement `ai.Embedder`. Claude and xAI document no such API.
+The OpenAI, Gemini and OpenRouter clients implement `ai.Embedder`. Claude, xAI and DeepSeek document no such API.
 
 ```go
 resp, err := embedder.Embed(ctx, ai.EmbedRequest{Model: model, Inputs: texts, Purpose: ai.EmbedDocument})
@@ -104,7 +104,7 @@ Package `models` lists documented limits, input types, reasoning efforts and pro
 
 ## Decisions
 
-Some models answer closed questions with probabilities instead of text. `ai.Decider` covers them; it is implemented by `typesafe.New` (Jev) and by the OpenAI, Gemini and OpenRouter clients. xAI and Claude document no such API.
+Some models answer closed questions with probabilities instead of text. `ai.Decider` covers them; it is implemented by `typesafe.New` (Jev) and by the OpenAI, Gemini and OpenRouter clients. xAI, Claude and DeepSeek document no such API.
 
 ```go
 resp, err := decider.Decide(ctx, ai.DecisionRequest{
@@ -144,13 +144,13 @@ resp, err := provider.Generate(ctx, ai.Request{
 
 `Files` attaches documents, recordings and videos the same way: `ai.File{Name, MIME, Data}`, with an optional name. A tool result can also carry `Images` and PDF `Files` for the model to look at.
 
-| Input | OpenAI | Gemini | Claude | xAI | OpenRouter |
-|---|---|---|---|---|---|
-| `application/pdf` | yes | yes | yes | no | yes |
-| `audio/mpeg`, `audio/wav` | yes | yes | no | no | yes |
-| `video/mp4`, `video/webm` | no | yes | no | no | yes |
-| images and PDF in tool results | yes | Gemini 3 and later, no GIF | yes | no | no |
-| audio and video in tool results | no | no | no | no | no |
+| Input | OpenAI | Gemini | Claude | xAI | OpenRouter | DeepSeek |
+|---|---|---|---|---|---|---|
+| `application/pdf` | yes | yes | yes | no | yes | no |
+| `audio/mpeg`, `audio/wav` | yes | yes | no | no | yes | no |
+| `video/mp4`, `video/webm` | no | yes | no | no | yes | no |
+| images and PDF in tool results | yes | Gemini 3 and later, no GIF | yes | no | no | images only |
+| audio and video in tool results | no | no | no | no | no | no |
 
 "No" means that the provider's documentation does not describe an inline form; the library returns `unsupported` before any request. OpenAI and Gemini do document some media in tool results, which the library does not support yet. The model must accept the input too: whether it does is not checked locally. OpenRouter converts PDFs for models that cannot read them, possibly with a paid OCR engine. These encodings follow the documentation and have not been verified against live requests.
 
@@ -158,10 +158,10 @@ resp, err := provider.Generate(ctx, ai.Request{
 
 `Reasoning` sets either an effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) or `BudgetTokens`, not both.
 
-| Reasoning | OpenAI | Gemini | Claude | xAI | OpenRouter |
-|---|---|---|---|---|---|
-| effort | `reasoning.effort` | `thinkingLevel`; `none` → `thinkingBudget: 0`, unsupported on Gemini 4; `max` unsupported | `output_config.effort`; `none` → thinking disabled; `minimal` unsupported | `reasoning.effort`; `minimal` and `max` unsupported | `reasoning.effort` |
-| budget | unsupported | `thinkingBudget` | `thinking.budget_tokens` (≥1024, below the output limit) | unsupported | `reasoning.max_tokens` |
+| Reasoning | OpenAI | Gemini | Claude | xAI | OpenRouter | DeepSeek |
+|---|---|---|---|---|---|---|
+| effort | `reasoning.effort` | `thinkingLevel`; `none` → `thinkingBudget: 0`, unsupported on Gemini 4; `max` unsupported | `output_config.effort`; `none` → thinking disabled; `minimal` unsupported | `reasoning.effort`; `minimal` and `max` unsupported | `reasoning.effort` | `reasoning.effort`; only `none`, `low`, `high` and `max` |
+| budget | unsupported | `thinkingBudget` | `thinking.budget_tokens` (≥1024, below the output limit) | unsupported | `reasoning.max_tokens` | unsupported |
 
 Model capabilities are otherwise not checked locally (Gemini 4 is the exception, because it silently ignores `none`): a model that rejects a level, disabled thinking, a budget, or a forced tool choice (current Claude models reject forced tool use) returns an HTTP error from the provider.
 
@@ -172,6 +172,16 @@ Unsupported request features return an error with Kind `unsupported` before any 
 - **Claude** uses API version `2026-10-21`, on which every model rejects `temperature`, so `Temperature` is unsupported. Claude requires an output limit; without `MaxOutputTokens` the library sends 32000. Thinking counts toward the limit, so raise it (up to 128000 on current models) for `xhigh` and `max`. Usage input includes cache reads and writes; the total is unknown. The request ID comes from the `request-id` header.
 - Keep `Tools` on every request whose history contains tool calls: Claude and OpenRouter validate tool history against the declared tools.
 - **xAI** follows its documentation and has not been verified against a live request. The default endpoint is `https://api.grok.com/v1`. Its output limit excludes reasoning tokens. If it reports reasoning outside output tokens, the library adds it, so reasoning stays a subset of output; if the reported total does not show which it is, output is unknown.
+- **DeepSeek** follows its documentation and has not been verified against a live request.
+  - Thinking is on by default. It fixes the temperature, so `Temperature` needs `Reasoning{Effort: ai.EffortNone}` and is `unsupported` otherwise. `ToolChoice` `required` or a named tool needs the same; the provider rejects them while thinking.
+  - What the API would ignore, replace or change silently is `unsupported`: other efforts, `Temperature` and `required` with web tools, and images or `web_fetch` on `deepseek-v4-pro`.
+  - In a conversation with `Tools`, DeepSeek wants the reasoning of all earlier turns back and may reject history without it. Keep `State`; turns written by another provider or edited have none.
+  - `web_fetch` reads links in the latest user message. With `web_search` and thinking on, it does nothing: the search opens pages that it found itself, not the links of the message.
+  - DeepSeek accepts no `Schema` together with web tools, and perhaps none with the content review.
+  - With web tools or the content review, `MaxOutputTokens` limits each step of the answer, not the whole. A search with thinking can take about 20 steps.
+  - PDF is `unsupported`, because it has to be uploaded and stored first.
+  - `deepseek.NewWithOptions(cfg, deepseek.Options{SafetyCheck: true, UserID: "..."})` turns on the content review, which `deepseek-v4-pro` does not document, and separates your users for caching and safety.
+  - The schema keywords below are those documented for strict functions; DeepSeek does not document the set for structured output.
 - **OpenRouter** accepts model IDs such as `vendor/model` and `vendor/model:variant`. With `StableInstructions`, the library marks the prompt cache for `anthropic/` and `qwen/` models, which cache only on request. Its request ID is the response `id` when no header is present.
 - **Gemini** field names `toolConfig.functionCallingConfig` and `thinkingBudget: 0` follow the published generateContent reference and have not been verified against a live request by this library's tests.
 
@@ -179,18 +189,18 @@ Unsupported request features return an error with Kind `unsupported` before any 
 
 Schemas support object, array, string, number, integer and boolean, with properties, required, items, enum, const, description, nullable, boolean additionalProperties, nested anyOf alternatives (including null), and local references (`#/$defs/name` or `#`). `title`, `default` and `$schema` are dropped. Constraint keywords are accepted only where the provider enforces them:
 
-| Keyword | OpenAI, OpenRouter | Gemini | Claude | xAI |
-|---|---|---|---|---|
-| `pattern` | yes | no | yes | yes |
-| `format` | yes | `date`, `time`, `date-time` | yes | yes |
-| `minLength`, `maxLength` | yes | no | no | yes |
-| `minimum`, `maximum` | yes | yes | no | yes |
-| `exclusiveMinimum`, `exclusiveMaximum` | yes | no | no | yes |
-| `multipleOf` | yes | no | no | no |
-| `minItems`, `maxItems` | yes | yes | `minItems` 0 or 1 | yes |
-| recursive references | yes | yes | no | yes |
+| Keyword | OpenAI, OpenRouter | Gemini | Claude | xAI | DeepSeek |
+|---|---|---|---|---|---|
+| `pattern` | yes | no | yes | yes | yes |
+| `format` | yes | `date`, `time`, `date-time` | yes | yes | `email`, `hostname`, `ipv4`, `ipv6`, `uuid` |
+| `minLength`, `maxLength` | yes | no | no | yes | no |
+| `minimum`, `maximum` | yes | yes | no | yes | yes |
+| `exclusiveMinimum`, `exclusiveMaximum` | yes | no | no | yes | yes |
+| `multipleOf` | yes | no | no | no | yes |
+| `minItems`, `maxItems` | yes | yes | `minItems` 0 or 1 | yes | no |
+| recursive references | yes | yes | no | yes | yes |
 
-OpenRouter's upstream model may support less and then returns an HTTP error. Combinations of anyOf with other validation keywords, external references and other keywords are rejected. Types may be uppercase Gemini schema names. Unsupported constructs and schemas over 120,000 bytes are rejected before the HTTP request. OpenAI, Claude and OpenRouter require a root object, closed objects and every property required; originally optional properties become nullable. Callers must enforce their original constraints after generation. The library checks structured output for valid JSON, not conformance to the original schema, and skips the check when the response contains tool calls.
+OpenRouter's upstream model may support less and then returns an HTTP error. Combinations of anyOf with other validation keywords, external references and other keywords are rejected. Types may be uppercase Gemini schema names. Unsupported constructs and schemas over 120,000 bytes are rejected before the HTTP request. OpenAI, Claude, DeepSeek and OpenRouter require a root object, closed objects and every property required; originally optional properties become nullable. Callers must enforce their original constraints after generation. The library checks structured output for valid JSON, not conformance to the original schema, and skips the check when the response contains tool calls.
 
 ## Usage
 

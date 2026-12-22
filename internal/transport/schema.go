@@ -55,6 +55,10 @@ var (
 		Keywords: set("pattern", "format", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minItems", "maxItems"),
 		Formats: set("date", "time", "date-time", "duration", "email", "hostname", "ipv4", "ipv6", "uuid", "uri", "uri-reference",
 			"uri-template", "json-pointer", "relative-json-pointer")}
+	// DeepSeekSchema is the subset documented for strict functions; the one for structured output is not documented.
+	DeepSeekSchema = Dialect{Closed: true, MaxEnum: 500,
+		Keywords: set("pattern", "format", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
+		Formats:  set("email", "hostname", "ipv4", "ipv6", "uuid")}
 )
 
 // keywordType is the JSON type each constraint keyword applies to.

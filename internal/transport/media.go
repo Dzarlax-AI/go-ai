@@ -61,7 +61,7 @@ func fits(images []ai.Image, files []ai.File, size *int) bool {
 // Media lists the attachments a provider accepts besides images on user messages.
 type Media struct {
 	PDF, Audio, Video bool
-	// Results accepts images and PDF in tool results, NoResultGIF without GIF.
+	// Results accepts images, and PDF if it is set, in tool results, NoResultGIF without GIF.
 	Results, NoResultGIF bool
 }
 
@@ -83,7 +83,7 @@ func (m Media) Check(provider string, messages []ai.Message) error {
 				}
 			}
 			for _, f := range r.Files {
-				if f.MIME != PDF {
+				if f.MIME != PDF || !m.PDF {
 					return Unsupported(provider)
 				}
 			}

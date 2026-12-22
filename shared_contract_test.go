@@ -13,6 +13,7 @@ import (
 
 	ai "github.com/Dzarlax-AI/go-ai"
 	"github.com/Dzarlax-AI/go-ai/providers/anthropic"
+	"github.com/Dzarlax-AI/go-ai/providers/deepseek"
 	"github.com/Dzarlax-AI/go-ai/providers/gemini"
 	"github.com/Dzarlax-AI/go-ai/providers/openai"
 	"github.com/Dzarlax-AI/go-ai/providers/openrouter"
@@ -28,6 +29,7 @@ func TestAllProvidersSharedContract(t *testing.T) {
 		"anthropic":  func(c ai.Config) ai.Provider { return anthropic.New(c) },
 		"xai":        func(c ai.Config) ai.Provider { return xai.New(c) },
 		"openrouter": func(c ai.Config) ai.Provider { return openrouter.New(c) },
+		"deepseek":   func(c ai.Config) ai.Provider { return deepseek.New(c) },
 	}
 	for name, build := range providers {
 		t.Run(name, func(t *testing.T) {
