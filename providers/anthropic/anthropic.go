@@ -123,7 +123,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 			body["container"] = id
 		}
 		// Models with a thinking budget predate the prefix check and need the open turn's thinking back.
-		bindThinking(prefix, messages, saved, r.Reasoning == nil || r.Reasoning.BudgetTokens == nil)
+		messages = bindThinking(prefix, messages, saved, r.Reasoning == nil || r.Reasoning.BudgetTokens == nil)
 		if cache {
 			// A mark on the last block lets the next call of a tool loop reuse the whole conversation.
 			markLast(messages)
@@ -314,6 +314,8 @@ func parseContent(blocks []json.RawMessage) (text string, calls []ai.ToolCall, o
 				continue
 			}
 			calls = append(calls, ai.ToolCall{ID: blk.ID, Name: blk.Name, Arguments: args})
+		case "server_tool_use", "mcp_tool_use":
+			ok = ok && blk.ID != "" && json.Valid(blk.Input)
 		}
 	}
 	return text, calls, ok
@@ -358,6 +360,9 @@ func buildMessages(messages []ai.Message, plan []*savedTurn) (out []any, saved [
 			}
 			content := rebuiltContent(m)
 			if len(content) == 0 {
+				if i+1 < len(messages) && messages[i+1].Role == ai.RoleAssistant {
+					continue // the next message goes on with the turn
+				}
 				return nil, nil, false
 			}
 			out = append(out, map[string]any{"role": "assistant", "content": content})

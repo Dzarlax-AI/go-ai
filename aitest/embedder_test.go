@@ -44,3 +44,14 @@ func TestEmbedder(t *testing.T) {
 		t.Error("Requests must return copies")
 	}
 }
+
+func TestEmbeddingsAreCopied(t *testing.T) {
+	step := Embeddings([]float32{1})
+	e := NewEmbedder(step, step)
+	r := ai.EmbedRequest{Model: "m", Inputs: []string{"a"}}
+	first, _ := e.Embed(context.Background(), r)
+	first.Vectors[0][0] = 9
+	if second, err := e.Embed(context.Background(), r); err != nil || second.Vectors[0][0] != 1 {
+		t.Errorf("%v %+v", err, second)
+	}
+}

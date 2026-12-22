@@ -238,3 +238,32 @@ func TestRequestCopiesAttachments(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderToolsAreCopied(t *testing.T) {
+	allowed, tools := []string{"a.example"}, []string{"find"}
+	server := &ai.MCPServer{Name: "docs", AllowedTools: tools}
+	list := []ai.ProviderTool{{Type: ai.ProviderWebSearch, AllowedDomains: allowed}, {Type: ai.ProviderMCP, MCP: server}}
+	p := aitest.New(aitest.Reply("ok"))
+	if _, err := p.Generate(context.Background(), ai.Request{Model: "m", Prompt: "x", ProviderTools: list}); err != nil {
+		t.Fatal(err)
+	}
+	list[0].Type, allowed[0], tools[0], server.Name = "x", "x", "x", "x"
+	got := p.Requests()[0].ProviderTools
+	if got[0].Type != ai.ProviderWebSearch || got[0].AllowedDomains[0] != "a.example" || got[1].MCP.Name != "docs" || got[1].MCP.AllowedTools[0] != "find" {
+		t.Errorf("shared: %+v %+v", got, got[1].MCP)
+	}
+}
+
+func TestResponsesAreCopied(t *testing.T) {
+	n := 1
+	step := aitest.Respond(ai.Response{Text: "ok", Citations: []ai.Citation{{URL: "u"}}, Usage: ai.Usage{InputTokens: &n},
+		Message: ai.Message{Role: ai.RoleAssistant, Text: "ok", State: []byte("abc")}})
+	p := aitest.New(step, step)
+	r := ai.Request{Model: "m", Prompt: "x"}
+	first, _ := p.Generate(context.Background(), r)
+	first.Citations[0].URL, first.Message.State[0], *first.Usage.InputTokens = "x", 'x', 2
+	second, err := p.Generate(context.Background(), r)
+	if err != nil || second.Citations[0].URL != "u" || string(second.Message.State) != "abc" || *second.Usage.InputTokens != 1 {
+		t.Errorf("%v %+v", err, second)
+	}
+}

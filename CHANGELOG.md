@@ -14,6 +14,7 @@
 
 - A Claude `pause_turn` was `IncompleteOther` without State; it is now `IncompletePaused`, and its message can be continued.
 - With provider tools, a response may have up to 16 MiB instead of 2 MiB.
+- `aitest` returns a separate copy of the scripted response on every call.
 
 ## Unreleased (v0.8.0)
 

@@ -2,6 +2,7 @@ package responses
 
 import (
 	"encoding/json"
+	"strings"
 
 	ai "github.com/Dzarlax-AI/go-ai"
 	"github.com/Dzarlax-AI/go-ai/internal/transport"
@@ -56,6 +57,7 @@ func citations(items []json.RawMessage) []ai.Citation {
 			if part.Type != "output_text" {
 				continue
 			}
+			index := transport.NewCharIndex(part.Text)
 			for _, raw := range part.Annotations {
 				var a struct {
 					Type  string `json:"type"`
@@ -68,8 +70,11 @@ func citations(items []json.RawMessage) []ai.Citation {
 					continue
 				}
 				c := ai.Citation{URL: a.URL, Title: a.Title}
-				if start, end := transport.ByteRange(part.Text, a.Start, a.End); end > 0 {
+				if start, end := index.Bytes(a.Start, a.End); end > 0 {
 					c.Start, c.End = base+start, base+end
+					if strings.HasPrefix(part.Text[start:end], "[["+a.Title+"]](") {
+						c.Title = "" // xAI repeats the number of its link here
+					}
 				}
 				out = append(out, c)
 			}

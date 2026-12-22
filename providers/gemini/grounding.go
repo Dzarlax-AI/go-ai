@@ -31,13 +31,14 @@ func (g grounding) citations(parts []part, text string) []ai.Citation {
 	var out []ai.Citation
 	offsets := textOffsets(parts)
 	used := make([]bool, len(g.Chunks))
+	budget := maxSearch
 	for _, s := range g.Supports {
 		seg := s.Segment
 		base := 0
 		if seg.Part >= 0 && seg.Part < len(offsets) {
 			base = offsets[seg.Part]
 		}
-		start, end := locate(text, seg.Text, base+seg.Start, base+seg.End, seg.Start, seg.End)
+		start, end := locate(&budget, text, seg.Text, base+seg.Start, base+seg.End, seg.Start, seg.End)
 		for _, i := range s.Chunks {
 			if i < 0 || i >= len(g.Chunks) || g.Chunks[i].Web.URI == "" {
 				continue
@@ -66,10 +67,13 @@ func textOffsets(parts []part) []int {
 	return out
 }
 
+// maxSearch bounds the bytes that locate searches for one answer, so that a broken answer cannot take minutes.
+const maxSearch = 64 << 20
+
 // locate finds passage in text. The documentation does not say how part indexes count in a stream, so a range is
 // accepted only if it holds the passage: first the one within the part, then the one within the whole text, then the
 // only occurrence.
-func locate(text, passage string, start, end, wholeStart, wholeEnd int) (int, int) {
+func locate(budget *int, text, passage string, start, end, wholeStart, wholeEnd int) (int, int) {
 	if passage == "" {
 		return 0, 0
 	}
@@ -77,6 +81,9 @@ func locate(text, passage string, start, end, wholeStart, wholeEnd int) (int, in
 		if r[0] >= 0 && r[0] < r[1] && r[1] <= len(text) && text[r[0]:r[1]] == passage {
 			return r[0], r[1]
 		}
+	}
+	if *budget -= len(text); *budget < 0 {
+		return 0, 0
 	}
 	if i := strings.Index(text, passage); i >= 0 && i == strings.LastIndex(text, passage) {
 		return i, i + len(passage)

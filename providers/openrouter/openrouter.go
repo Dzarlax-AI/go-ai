@@ -360,6 +360,7 @@ func citations(message json.RawMessage, text string) []ai.Citation {
 		return nil
 	}
 	var out []ai.Citation
+	index := transport.NewCharIndex(text)
 	for _, raw := range m.Annotations {
 		var a struct {
 			Type string `json:"type"`
@@ -377,7 +378,7 @@ func citations(message json.RawMessage, text string) []ai.Citation {
 			continue
 		}
 		c := ai.Citation{URL: f.URL, Title: f.Title, CitedText: f.Content}
-		c.Start, c.End = transport.ByteRange(text, f.Start, f.End)
+		c.Start, c.End = index.Bytes(f.Start, f.End)
 		out = append(out, c)
 	}
 	return out
@@ -409,6 +410,9 @@ func buildMessages(messages []ai.Message) []any {
 					out = append(out, json.RawMessage(data))
 					continue
 				}
+			}
+			if m.Text == "" && len(m.ToolCalls) == 0 {
+				break // only another provider's State
 			}
 			msg := map[string]any{"role": "assistant", "content": nil}
 			if m.Text != "" {

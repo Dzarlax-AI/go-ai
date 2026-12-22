@@ -41,7 +41,7 @@ func validateConversation(r ai.Request, provider string) error {
 	calls := map[string]bool{}
 	images, files, size := 0, 0, 0
 	tooLarge := ai.NewError(provider, "request_too_large_or_invalid", nil)
-	for _, m := range r.Messages {
+	for i, m := range r.Messages {
 		if m.Role != ai.RoleUser && len(m.Images)+len(m.Files) > 0 {
 			return bad()
 		}
@@ -59,7 +59,9 @@ func validateConversation(r ai.Request, provider string) error {
 				return tooLarge
 			}
 		case ai.RoleAssistant:
-			if (m.Text == "" && len(m.ToolCalls) == 0 && !pausedTurn(provider, m)) || m.ToolResult != nil {
+			// A turn that carries only State is left out of the request if the next message goes on with it.
+			continued := len(m.State) > 0 && i+1 < len(r.Messages) && r.Messages[i+1].Role == ai.RoleAssistant
+			if (m.Text == "" && len(m.ToolCalls) == 0 && !continued && !pausedTurn(provider, m)) || m.ToolResult != nil {
 				return bad()
 			}
 			for _, c := range m.ToolCalls {

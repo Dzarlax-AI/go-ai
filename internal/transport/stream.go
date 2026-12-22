@@ -124,7 +124,9 @@ func scanLines() bufio.SplitFunc {
 func readStream(ctx context.Context, provider string, r io.Reader, limit int64, a Assembler) ([]byte, error) {
 	limited := &io.LimitedReader{R: r, N: maxStream + 1}
 	lines := bufio.NewScanner(limited)
-	lines.Buffer(make([]byte, 0, 64<<10), int(max(maxEvent, limit)))
+	// An event can hold the whole response, plus its envelope.
+	eventLimit := int(max(maxEvent, limit)) + 64<<10
+	lines.Buffer(make([]byte, 0, 64<<10), eventLimit)
 	lines.Split(scanLines())
 	finish := func() ([]byte, error) {
 		b, ok := a.Body()
@@ -168,7 +170,7 @@ func readStream(ctx context.Context, provider string, r io.Reader, limit int64, 
 		}
 		data = append(data, bytes.TrimPrefix(value, []byte(" "))...)
 		pending = true
-		if len(data) > maxEvent {
+		if len(data) > eventLimit {
 			return nil, ai.NewError(provider, "response_too_large", nil)
 		}
 	}

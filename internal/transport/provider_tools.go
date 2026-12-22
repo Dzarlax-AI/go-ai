@@ -34,6 +34,9 @@ func validProviderTools(tools []ai.ProviderTool) bool {
 		default:
 			return false
 		}
+		if t.AllowedDomains != nil && len(t.AllowedDomains) == 0 {
+			return false // a computed list that came out empty must not allow everything
+		}
 		domains := len(t.AllowedDomains) + len(t.BlockedDomains)
 		if domains > 0 && (!web || len(t.AllowedDomains) > 0 && len(t.BlockedDomains) > 0) {
 			return false
@@ -103,23 +106,44 @@ func pausedTurn(provider string, m ai.Message) bool {
 	return ok && provider == "anthropic"
 }
 
-// ByteRange converts a range of characters in text to bytes. It returns 0, 0 if the range does not fit.
-func ByteRange(text string, start, end int) (int, int) {
+// CharIndex converts ranges of characters in a text to bytes. The zero value indexes an empty text.
+type CharIndex struct {
+	text  string
+	marks []int // the byte offset of every markStep-th character
+	n     int   // the number of characters, once indexed
+}
+
+const markStep = 256
+
+func NewCharIndex(text string) *CharIndex { return &CharIndex{text: text} }
+
+// Bytes returns 0, 0 if the range does not fit.
+func (x *CharIndex) Bytes(start, end int) (int, int) {
 	if start < 0 || end <= start {
 		return 0, 0
 	}
-	from, n := -1, 0
-	for i := range text {
-		if n == start {
-			from = i
+	if x.marks == nil {
+		for i := range x.text {
+			if x.n%markStep == 0 {
+				x.marks = append(x.marks, i)
+			}
+			x.n++
 		}
-		if n == end {
-			return from, i
-		}
-		n++
 	}
-	if n == end && from >= 0 {
-		return from, len(text)
+	if end > x.n {
+		return 0, 0
 	}
-	return 0, 0
+	return x.offset(start), x.offset(end)
+}
+
+func (x *CharIndex) offset(char int) int {
+	if char == x.n {
+		return len(x.text)
+	}
+	i := x.marks[char/markStep]
+	for range char % markStep {
+		_, size := utf8.DecodeRuneInString(x.text[i:])
+		i += size
+	}
+	return i
 }

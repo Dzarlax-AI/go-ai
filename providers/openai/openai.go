@@ -16,7 +16,7 @@ var api = responses.API{
 	StrictFlag: true,
 	Media:      transport.Media{PDF: true, Audio: true, Results: true},
 	Tools: transport.ProviderTools{Types: map[ai.ProviderToolType]bool{ai.ProviderWebSearch: true, ai.ProviderCodeExecution: true,
-		ai.ProviderMCP: true}},
+		ai.ProviderMCP: true}, MaxDomains: 100},
 	BlockedKey: "blocked_domains",
 	Approval:   true,
 	Container:  true,

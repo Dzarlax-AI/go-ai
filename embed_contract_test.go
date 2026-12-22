@@ -100,6 +100,8 @@ func TestEmbedPurpose(t *testing.T) {
 	}{
 		{"openrouter", "vendor/m", ai.EmbedQuery, router("search_query")},
 		{"openrouter", "vendor/m", ai.EmbedDocument, router("search_document")},
+		{"openrouter", "perplexity/m", ai.EmbedQuery, router("query")},
+		{"openrouter", "perplexity/m", ai.EmbedDocument, router("document")},
 		{"gemini", "gemini-embedding-001", ai.EmbedQuery, gem("one", task("RETRIEVAL_QUERY"))},
 		{"gemini", "gemini-embedding-001", ai.EmbedDocument, gem("one", task("RETRIEVAL_DOCUMENT"))},
 		{"gemini", "gemini-embedding-2", ai.EmbedQuery, gem("task: search result | query: one", "")},
@@ -215,7 +217,7 @@ func TestEmbedContract(t *testing.T) {
 				t.Errorf("%s: want %s, got %v, %d calls", name, kind, err, x.calls)
 			}
 		}
-		for _, inputs := range [][]string{nil, {}, {""}, {"a", " \n"}, {"\xff"}, make([]string, 2049)} {
+		for _, inputs := range [][]string{nil, {}, {""}, {"a", " \n"}, {"\xff"}, strings.Split(strings.Repeat("a", 2049), "")} {
 			check("invalid_request", ai.EmbedRequest{Model: "m", Inputs: inputs})
 		}
 		check("invalid_request", ai.EmbedRequest{Model: "m", Inputs: []string{"a"}, Purpose: "other"})

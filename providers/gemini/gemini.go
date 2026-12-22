@@ -177,7 +177,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 			Content      struct {
 				Parts []map[string]json.RawMessage `json:"parts"`
 			} `json:"content"`
-			Grounding grounding `json:"groundingMetadata"`
+			Grounding json.RawMessage `json:"groundingMetadata"`
 		} `json:"candidates"`
 		Usage *struct {
 			Total     *int `json:"totalTokenCount"`
@@ -242,7 +242,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		out.Status = ai.Incomplete
 	}
 	out.Text = text
-	out.Citations = candidate.Grounding.citations(candidate.Content.Parts, text)
+	var sources grounding
+	_ = json.Unmarshal(candidate.Grounding, &sources) // malformed fields only cost their citations
+	out.Citations = sources.citations(candidate.Content.Parts, text)
 	if out.Status == ai.Incomplete {
 		if candidate.FinishReason == "MAX_TOKENS" {
 			out.IncompleteReason = ai.IncompleteMaxOutputTokens
@@ -404,7 +406,9 @@ func buildContents(messages []ai.Message) []any {
 				}
 				parts = append(parts, map[string]any{"functionCall": fc})
 			}
-			contents = append(contents, map[string]any{"role": "model", "parts": parts})
+			if len(parts) > 0 { // otherwise it holds only another provider's State
+				contents = append(contents, map[string]any{"role": "model", "parts": parts})
+			}
 		case ai.RoleTool:
 			res := m.ToolResult
 			call, pos := findCall(messages, i, res.CallID)

@@ -49,7 +49,7 @@ func (a *assembler) Event(data []byte) (bool, error) {
 			Content      struct {
 				Parts []part `json:"parts"`
 			} `json:"content"`
-			Grounding groundingParts `json:"groundingMetadata"`
+			Grounding json.RawMessage `json:"groundingMetadata"`
 		} `json:"candidates"`
 	}
 	var top map[string]json.RawMessage
@@ -76,8 +76,10 @@ func (a *assembler) Event(data []byte) (bool, error) {
 	if c.FinishReason != "" {
 		a.finish = c.FinishReason
 	}
-	a.grounding.Chunks = append(a.grounding.Chunks, c.Grounding.Chunks...)
-	a.grounding.Supports = append(a.grounding.Supports, c.Grounding.Supports...)
+	var g groundingParts
+	_ = json.Unmarshal(c.Grounding, &g)
+	a.grounding.Chunks = append(a.grounding.Chunks, g.Chunks...)
+	a.grounding.Supports = append(a.grounding.Supports, g.Supports...)
 	for _, p := range c.Content.Parts {
 		if err := a.add(p); err != nil {
 			return false, err

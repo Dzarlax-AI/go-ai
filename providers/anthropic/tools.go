@@ -58,7 +58,8 @@ func citations(blocks []json.RawMessage) []ai.Citation {
 				Cited string `json:"cited_text"`
 			} `json:"citations"`
 		}
-		if json.Unmarshal(raw, &blk) != nil || blk.Type != "text" {
+		_ = json.Unmarshal(raw, &blk) // a malformed field is left empty, and the rest still counts
+		if blk.Type != "text" {
 			continue
 		}
 		for _, c := range blk.Citations {
@@ -107,18 +108,11 @@ func planReplay(messages []ai.Message) []*savedTurn {
 				break
 			}
 			linked := len(open) > 0
-			if messages[next].Role == ai.RoleAssistant {
-				if !linked && plan[next] != nil {
-					_, complete := openCalls(plan[next].Content, nil)
-					linked = !complete
-				}
-				if linked {
-					i = next
-					continue
-				}
-			} else if linked {
-				valid = false // the user went on without the result
+			if linked && messages[next].Role == ai.RoleAssistant {
+				i = next
+				continue
 			}
+			valid = valid && !linked // the user went on without the result
 			break
 		}
 		if !valid {
