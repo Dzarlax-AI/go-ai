@@ -34,7 +34,8 @@ func classify(provider string, status int, body []byte) string {
 	case has("context_length_exceeded", "token_limit_exceeded", "max_tokens_exceeded") ||
 		says("prompt is too long", "maximum context length", "exceed context limit", "exceeds the context window", "exceeds the maximum number of tokens allowed"):
 		return ai.CodeContextLength
-	case says("bound to a different conversation", "thought_signature", "thought signature"):
+	case says("bound to a different conversation", "thought_signature", "thought signature") ||
+		provider == "deepseek" && says("must be passed back to the api"):
 		return ai.CodeInvalidHistory
 	case has("invalid_json_schema", "invalid_function_parameters") ||
 		says("output_config.format.schema", "schema is too complex", "response_json_schema", "responsejsonschema", "invalid schema for"):
@@ -51,7 +52,8 @@ func classify(provider string, status int, body []byte) string {
 		return ai.CodeAuth
 	case status == 403:
 		return ai.CodePermission
-	case status == 404:
+	case status == 404 ||
+		provider == "deepseek" && says("supported api model names are") || provider == "openrouter" && says("is not a valid model id"):
 		return ai.CodeNotFound
 	case status == 408 || status == 504 || status == 524:
 		return ai.CodeTimeout

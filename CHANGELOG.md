@@ -9,7 +9,14 @@
 
 ### Changed
 
-- DeepSeek's message `Content Exists Risk` is classified as `content_policy`.
+- DeepSeek's message `Content Exists Risk` is classified as `content_policy`, and its demand for missing reasoning as `invalid_history`.
+- An unknown model is `not_found` for DeepSeek and OpenRouter too, although they report it with HTTP 400.
+- `Response.RequestID` of Gemini is its `responseId` when no header is present; it was empty.
+- `EffortNone` is `unsupported` on `gemini-3.8-flash` and `gemini-2.5-pro`, which accept it but may still think.
+
+### Fixed
+
+- `gemini-embedding-001` ignored `Purpose` and `Dimensions`, because the API does not read them from `embedContentConfig` for this model. Vectors made with `EmbedDocument` have to be created again.
 
 ## Unreleased (v0.9.0)
 

@@ -89,7 +89,7 @@ func TestEmbedPurpose(t *testing.T) {
 		s := `{"model":"models/MODEL","content":{"parts":[{"text":"` + text + `"}]}` + config + `}`
 		return `{"requests":[` + s + `,` + strings.Replace(s, `one"`, `two"`, 1) + `]}`
 	}
-	task := func(v string) string { return `,"embedContentConfig":{"taskType":"` + v + `"}` }
+	task := func(v string) string { return `,"taskType":"` + v + `"` }
 	router := func(v string) string {
 		return `{"model":"MODEL","input":["one","two"],"encoding_format":"float","input_type":"` + v + `"}`
 	}
@@ -128,6 +128,16 @@ func TestEmbedPurpose(t *testing.T) {
 		if _, err := embedder(name, x.config("")).Embed(context.Background(), r); kindOf(t, err).Kind != "unsupported" || x.calls != 0 {
 			t.Errorf("%s: %v, %d calls", name, err, x.calls)
 		}
+	}
+}
+
+// gemini-embedding-001 ignores embedContentConfig, so both settings must stand beside the content.
+func TestEmbedOldGeminiSettings(t *testing.T) {
+	x := &exchange{reply: embedReply("gemini", `[3,4]`, `[3,4]`)}
+	r := ai.EmbedRequest{Model: "gemini-embedding-001", Inputs: []string{"one", "two"}, Dimensions: ptr(2), Purpose: ai.EmbedQuery}
+	if _, err := gemini.New(x.config("")).Embed(context.Background(), r); err != nil || strings.Contains(x.body, "embedContentConfig") ||
+		strings.Count(x.body, `"outputDimensionality":2`) != 2 || strings.Count(x.body, `"taskType":"RETRIEVAL_QUERY"`) != 2 {
+		t.Errorf("%v %s", err, x.body)
 	}
 }
 

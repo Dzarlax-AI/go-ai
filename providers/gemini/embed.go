@@ -3,6 +3,7 @@ package gemini
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"net/url"
 	"strings"
@@ -44,7 +45,10 @@ func (c *Client) Embed(ctx context.Context, r ai.EmbedRequest) (ai.EmbedResponse
 	requests := make([]any, len(r.Inputs))
 	for i, text := range r.Inputs {
 		req := map[string]any{"model": "models/" + r.Model, "content": map[string]any{"parts": []any{map[string]string{"text": prefix + text}}}}
-		if len(config) > 0 {
+		switch {
+		case old: // ignores embedContentConfig without an error
+			maps.Copy(req, config)
+		case len(config) > 0:
 			req["embedContentConfig"] = config
 		}
 		requests[i] = req

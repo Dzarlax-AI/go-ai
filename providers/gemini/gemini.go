@@ -169,6 +169,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	var v struct {
 		Error          *apiError `json:"error"`
 		Model          string    `json:"modelVersion"`
+		ID             string    `json:"responseId"`
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
@@ -189,6 +190,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if out.RequestID == "" {
+		out.RequestID = transport.SafeID(v.ID)
 	}
 	if v.Error != nil {
 		return out, v.Error.convert(out.RequestID, b)
@@ -267,10 +271,15 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	return out, nil
 }
 
-// alwaysThinks reports whether model is of the Gemini 4 generation, where thinking cannot be turned off: a zero budget
-// is silently replaced by the nearest level.
+// alwaysThinks reports whether thinking cannot be turned off for model: a zero budget is accepted, but the model may
+// still think. This is documented for Gemini 4 and was seen in live responses of the other two.
 func alwaysThinks(model string) bool {
-	return strings.HasPrefix(model, "gemini-4") || strings.HasPrefix(model, "gemini-helium")
+	for _, prefix := range []string{"gemini-4", "gemini-helium", "gemini-3.8-flash", "gemini-2.5-pro"} {
+		if strings.HasPrefix(model, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // stripThoughts blanks thought text but keeps the parts, so their thought signatures can be replayed.

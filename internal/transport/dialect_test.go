@@ -125,10 +125,20 @@ func TestIntegralIsExact(t *testing.T) {
 	}
 }
 
-// The phrase is DeepSeek's: elsewhere it must not turn an ordinary error into a refusal.
-func TestClassifyContentReview(t *testing.T) {
-	body := []byte(`{"error":{"message":"Content Exists Risk"}}`)
-	if classify("deepseek", 400, body) != "content_policy" || classify("gemini", 400, body) != "invalid_request" {
-		t.Fatal("wrong code")
+// These phrases belong to one provider: elsewhere they must not change the meaning of an ordinary error.
+func TestClassifyByProvider(t *testing.T) {
+	for _, c := range []struct{ provider, message, want string }{
+		{"deepseek", "Content Exists Risk", "content_policy"},
+		{"deepseek", "The `reasoning_text` in the thinking mode must be passed back to the API. (request_id: x)", "invalid_history"},
+		{"deepseek", "The supported API model names are a, b, but you passed c. (request_id: x)", "not_found"},
+		{"openrouter", "no-such-model-1 is not a valid model ID", "not_found"},
+	} {
+		body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": c.message, "code": 400}})
+		if got := classify(c.provider, 400, body); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.message, got, c.want)
+		}
+		if got := classify("gemini", 400, body); got != "invalid_request" {
+			t.Errorf("%s elsewhere: got %q", c.message, got)
+		}
 	}
 }

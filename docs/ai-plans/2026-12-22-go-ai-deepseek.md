@@ -1,6 +1,6 @@
 # DeepSeek provider (v0.10)
 
-**Status: implemented on `feat/deepseek`; live checks pending**
+**Status: implemented on `feat/deepseek`; checked live on 2026-12-22**
 
 ## Goal
 
@@ -38,13 +38,16 @@ DeepSeek offers Chat Completions, a Claude-compatible Messages API and a Respons
 - Parameters that the API accepts but ignores are `unsupported`: `Temperature` while thinking, with the web tools of `deepseek-flash` or with the content review; `required` with those web tools; images on `deepseek-v4-pro`.
 - Waiting requests receive empty lines or comments, which the parsers skip.
 
-## Open questions for live checks
+## Answers from live checks
 
-- Whether structured output accepts `$defs` (the documentation shows `$def`) and nullable types.
-- Whether history from another provider, which has no reasoning, is accepted in a conversation with tools.
-- Whether `deepseek-v4-pro` returns citations for its search.
-- Whether the content review accepts a schema.
+- Structured output accepts `$defs` and nullable types.
+- History from another provider is accepted, except for turns with tool calls while thinking: those need their reasoning, whether or not the request declares tools. Without thinking they are accepted. The error is `invalid_history`; the library does not invent reasoning to get around it.
+- `deepseek-v4-pro` searched, but returned no citations.
+- With thinking on, the model sometimes skips reading a link and answers from memory.
+- The content review accepts a schema.
 
 ## Execution record
 
 Implemented by the lead. An independent review found that a cut-off turn lost its reasoning, which DeepSeek may require in the next request; its `State` is now kept. The review also led to documenting that `web_fetch` does nothing during a search with thinking, although DeepSeek accepts both, and that the output limit applies to each step.
+
+The live run covered every provider except xAI, whose account had no credits. It also found that `gemini-embedding-001` ignored `Purpose` and `Dimensions`, that Gemini responses had no request ID, and that DeepSeek and OpenRouter report an unknown model with HTTP 400, and that two more Gemini models may think although thinking is off; all four are fixed.
