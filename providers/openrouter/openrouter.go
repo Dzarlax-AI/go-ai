@@ -27,9 +27,19 @@ var (
 
 func New(cfg ai.Config) *Client { return &Client{cfg: cfg} }
 
+// vendor returns the vendor part of a model ID, also of an alias such as "~vendor/model-latest", or "" without one.
+func vendor(model string) string {
+	v, _, ok := strings.Cut(strings.TrimPrefix(model, "~"), "/")
+	if !ok {
+		return ""
+	}
+	return v
+}
+
 // cachesOnRequest reports whether the upstream caches prompts only where the request marks them.
 func cachesOnRequest(model string) bool {
-	return strings.HasPrefix(model, "anthropic/") || strings.HasPrefix(model, "qwen/")
+	v := vendor(model)
+	return v == "anthropic" || v == "qwen"
 }
 
 func cachedText(s string) map[string]any {
@@ -154,7 +164,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		}
 		for _, t := range r.ProviderTools {
 			// OpenAI's own search silently ignores blocked domains here.
-			if len(t.BlockedDomains) > 0 && strings.HasPrefix(r.Model, "openai/") {
+			if len(t.BlockedDomains) > 0 && vendor(r.Model) == "openai" {
 				return out, transport.Unsupported(name)
 			}
 			tool := map[string]any{"type": "openrouter:web_search"}

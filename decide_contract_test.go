@@ -26,6 +26,10 @@ type exchange struct {
 	calls       int
 	url, body   string
 	requestHead http.Header
+	method      string
+	noBody      bool
+	// replyHead replaces the default response headers.
+	replyHead http.Header
 }
 
 func (x *exchange) config(base string) ai.Config {
@@ -34,13 +38,21 @@ func (x *exchange) config(base string) ai.Config {
 			return nil, err
 		}
 		x.calls++
-		b, _ := io.ReadAll(r.Body)
+		var b []byte
+		if r.Body != nil {
+			b, _ = io.ReadAll(r.Body)
+		}
 		x.url, x.body, x.requestHead = r.URL.String(), string(b), r.Header
+		x.method, x.noBody = r.Method, r.Body == nil
 		status := x.status
 		if status == 0 {
 			status = 200
 		}
-		return &http.Response{StatusCode: status, Header: http.Header{"X-Request-Id": []string{"req-1"}}, Body: io.NopCloser(strings.NewReader(x.reply))}, nil
+		head := x.replyHead
+		if head == nil {
+			head = http.Header{"X-Request-Id": []string{"req-1"}}
+		}
+		return &http.Response{StatusCode: status, Header: head, Body: io.NopCloser(strings.NewReader(x.reply))}, nil
 	})}}
 }
 

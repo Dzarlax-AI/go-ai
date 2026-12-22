@@ -17,6 +17,8 @@ import (
 
 const name = "typesafe"
 
+var idHeaders = []string{"x-typesafe-request-id", "x-request-id"}
+
 // Options turn on features that TypeSafe itself puts behind "danger zone" request headers. They are off by default.
 type Options struct {
 	// AllowImages permits requests with images.
@@ -92,7 +94,7 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if endpoint == "" {
 		endpoint = "https://api.typesafe.ai/v1"
 	}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/systemone", headers, body, transport.MaxResponse, "x-request-id")
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/systemone", headers, body, transport.MaxResponse, idHeaders...)
 	out.RequestID = id
 	if err != nil {
 		return out, err

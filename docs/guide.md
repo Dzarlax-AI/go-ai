@@ -288,6 +288,30 @@ Package `models` lists documented limits, input types, reasoning efforts and pro
 
 The clients never consult the catalog, so an outdated entry cannot block a request.
 
+## Listing models
+
+Every client, including `typesafe`, implements `ai.ModelLister`, which asks the provider for its current models. One call is one request and returns one page:
+
+```go
+var all []ai.Model
+for r := (ai.ModelsRequest{}); ; {
+	page, err := lister.ListModels(ctx, r)
+	if err != nil {
+		return err
+	}
+	all = append(all, page.Models...)
+	if page.NextPageToken == "" {
+		break
+	}
+	r.PageToken = page.NextPageToken
+}
+```
+
+- **Only `ID` is always set.** The other fields hold what the provider reports and are otherwise nil, zero or empty. [What each provider reports](providers.md#model-lists)
+- **A listed model may not work with this library.** OpenAI, for example, also lists image and speech models and does not mark them.
+- **A missing model may still work.** TypeSafe lists only aliases, not versions. The only certain test is a request; an unknown model is usually the error code `not_found`.
+- The list says nothing about tools, reasoning efforts or input types. For those, see the [catalog](#model-catalog).
+
 ## Testing
 
 Package `aitest` plays a script in order and returns `unexpected_call` when it runs out:
@@ -298,5 +322,6 @@ Package `aitest` plays a script in order and returns `unexpected_call` when it r
 | the same, for streams | `Chunks("a", "b")` reports text in pieces; `Interrupt(err, "a")` fails after some text |
 | `aitest.NewDecider` | `Decide(...)`, `DecideFail(err)` |
 | `aitest.NewEmbedder` | `Embeddings(...)`, `EmbedFail(err)` |
+| `aitest.NewLister` | `Models(...)`, `ListFail(err)` |
 
 `Requests()` returns deep copies of the requests, and `Remaining()` the number of unused steps. `Response.Message` is filled like that of real providers. `Stream` reports a `Reply` in one piece.

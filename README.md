@@ -58,8 +58,9 @@ The [examples](examples/example_test.go) show text, structured JSON and a tool l
 | Web search | yes | yes | yes | yes | yes | yes |
 | Embeddings | yes | yes | no | no | yes | no |
 | Decisions | yes | yes | no | no | yes | no |
+| List of models | yes | yes | yes | yes | yes | yes |
 
-TypeSafe (Jev) supports decisions only, through `typesafe.New`.
+TypeSafe (Jev) supports decisions and the list of models, through `typesafe.New`.
 
 The model you choose must support the feature too. The [guide](docs/guide.md) has the finer print, and [provider notes](docs/providers.md) list the quirks of each API.
 
@@ -173,6 +174,14 @@ resp, err := decider.Decide(ctx, ai.DecisionRequest{
 
 [More on decisions](docs/guide.md#decisions)
 
+### List the available models
+
+```go
+page, err := lister.ListModels(ctx, ai.ModelsRequest{})
+```
+
+`page.Models` holds the models that the provider reports for your key, with names, dates and limits where the provider reports them. [More on listing models](docs/guide.md#listing-models)
+
 ## Handle the result
 
 Check `err` first, then `Response.Status`:
@@ -193,7 +202,7 @@ Package `aitest` is a scripted fake provider, so your tests need no network:
 fake := aitest.New(aitest.Reply("hi"), aitest.Fail(err))
 ```
 
-It also fakes streams, tool calls, embeddings and decisions. [More on testing](docs/guide.md#testing)
+It also fakes streams, tool calls, embeddings, decisions and model lists. [More on testing](docs/guide.md#testing)
 
 ## Status
 

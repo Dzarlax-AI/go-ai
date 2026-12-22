@@ -28,6 +28,7 @@ var api = responses.API{
 		MaxDomains: -1},
 	ToolTypes:     map[ai.ProviderToolType]string{ai.ProviderWebSearch: "deepseek_web_search", ai.ProviderWebFetch: "deepseek_read_url"},
 	PlainThinking: true,
+	IDHeader:      "x-ds-request-id",
 }
 
 // proAPI is the variant for DeepSeek V4 Pro, which has only the older web search.

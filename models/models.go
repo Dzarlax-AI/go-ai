@@ -8,7 +8,8 @@
 // documentation does not state is nil.
 //
 // Only exact model IDs are listed: aliases, deprecated models and models with
-// restricted access are left out. OpenRouter is not covered because it has its
+// restricted access are left out. For what a key can use right now, ask the
+// provider with [ai.ModelLister]. OpenRouter is not covered because it has its
 // own models API.
 package models
 
