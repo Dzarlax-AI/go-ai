@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -42,11 +41,7 @@ func (p *Provider) Generate(ctx context.Context, r ai.Request) (ai.Response, err
 	p.requests = append(p.requests, copyRequest(r))
 	if err := ctx.Err(); err != nil {
 		p.mu.Unlock()
-		e := ai.NewError(providerName, "cancelled", err)
-		if errors.Is(err, context.DeadlineExceeded) {
-			e.Kind, e.Retryable = "timeout", true
-		}
-		return ai.Response{}, e
+		return ai.Response{}, contextError(err)
 	}
 	if len(p.steps) == 0 {
 		p.mu.Unlock()
@@ -257,6 +252,7 @@ func copyRequest(r ai.Request) ai.Request {
 	if r.Messages != nil {
 		msgs := make([]ai.Message, len(r.Messages))
 		for i, m := range r.Messages {
+			m.Images = copyImages(m.Images)
 			m.ToolCalls = copyCalls(m.ToolCalls)
 			m.ToolResult = copyPtr(m.ToolResult)
 			m.State = copyBytes(m.State)

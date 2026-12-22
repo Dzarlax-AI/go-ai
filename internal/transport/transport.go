@@ -46,8 +46,8 @@ func ValidateTuned(cfg ai.Config, r ai.Request, provider string) error {
 }
 
 func validate(cfg ai.Config, r ai.Request, provider string, model *regexp.Regexp) error {
-	if strings.TrimSpace(cfg.APIKey) == "" || !model.MatchString(r.Model) {
-		return ai.NewError(provider, "configuration", nil)
+	if err := validateConfig(cfg, r.Model, provider, model); err != nil {
+		return err
 	}
 	if r.Temperature != nil && (math.IsNaN(*r.Temperature) || math.IsInf(*r.Temperature, 0) || *r.Temperature < 0 || *r.Temperature > 2) {
 		return ai.NewError(provider, "invalid_options", nil)
@@ -55,13 +55,20 @@ func validate(cfg ai.Config, r ai.Request, provider string, model *regexp.Regexp
 	if r.MaxOutputTokens != nil && *r.MaxOutputTokens <= 0 {
 		return ai.NewError(provider, "invalid_options", nil)
 	}
+	return validateConversation(r, provider)
+}
+
+func validateConfig(cfg ai.Config, id, provider string, model *regexp.Regexp) error {
+	if strings.TrimSpace(cfg.APIKey) == "" || !model.MatchString(id) {
+		return ai.NewError(provider, "configuration", nil)
+	}
 	if cfg.BaseURL != "" {
 		u, err := url.Parse(cfg.BaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
 			return ai.NewError(provider, "configuration", nil)
 		}
 	}
-	return validateConversation(r, provider)
+	return nil
 }
 
 func contextError(provider string, err error) *ai.Error {

@@ -10,7 +10,7 @@ Construct a provider with `openai.New`, `gemini.New`, `anthropic.New`, `xai.New`
 
 ## Configuration
 
-`Config.APIKey` is required; the library does not load environment variables. `Config.HTTPClient` and `Config.BaseURL` are optional. BaseURL is the API collection, not a per-model template: OpenAI ends in `/v1`, Gemini in `/v1beta/models` (or another version's `/models`), Claude in `/v1`, xAI in `/v1`, OpenRouter in `/api/v1`. The default client has a 10-minute timeout, because reasoning models can take minutes to answer; set a context deadline or supply your own client for shorter limits.
+`Config.APIKey` is required; the library does not load environment variables. `Config.HTTPClient` and `Config.BaseURL` are optional. BaseURL is the API collection, not a per-model template: OpenAI ends in `/v1`, Gemini in `/v1beta/models` (or another version's `/models`), Claude in `/v1`, xAI in `/v1`, OpenRouter in `/api/v1`, TypeSafe in `/v1`. The default client has a 10-minute timeout, because reasoning models can take minutes to answer; set a context deadline or supply your own client for shorter limits.
 
 Each call performs at most one HTTP attempt and does not follow redirects or retry. Callers own retry policy, application-level validation, and safe handling of generated text. Request and response bodies are bounded to 8 MiB and 2 MiB respectively. Errors do not include upstream bodies, messages or transport URLs. OpenRouter and the Responses API can report failures inside an HTTP 200 body; these become the same `http` errors with the reported or equivalent status. HTTP 408, 429 and 5xx are marked retryable.
 
@@ -52,6 +52,30 @@ A stream that breaks off returns an error of kind `stream_interrupted`, which is
 `Tools` declares functions with a name (`[A-Za-z0-9_-]`, up to 64 characters, unique), optional description and a JSON Schema object for parameters. `ToolChoice` is `auto`, `none`, `required` or a named tool; the zero value keeps the provider default. Responses can contain several `ToolCalls`; arguments are JSON objects. Gemini may return calls without IDs: the library assigns IDs unique across responses (prefixed `local_`) and does not send them back to Gemini. The library never runs tools or loops: the caller executes calls, appends `Response.Message` and one tool message per call, and calls `Generate` again.
 
 Tool parameters are passed through unchanged after basic checks (a JSON object with `type: "object"`, size and depth limits), because tool schemas, for example from MCP servers, often use keywords structured output rejects. `Tool.Strict` requests provider-enforced arguments and applies the structured-output normalization below. Gemini has no per-tool strict mode and returns `unsupported`. Grok enforces every tool schema; `Strict` only checks locally that the schema uses keywords it enforces.
+
+## Decisions
+
+Some models answer closed questions with probabilities instead of text. `ai.Decider` covers them; it is implemented by `typesafe.New` (Jev) and by the OpenAI, Gemini and OpenRouter clients. xAI and Claude document no such API.
+
+```go
+resp, err := decider.Decide(ctx, ai.DecisionRequest{
+	Model: model,
+	Input: ticket,
+	Questions: []ai.Question{
+		{Name: "urgent", Type: ai.QuestionYesNo, Instructions: "Does this need an answer today?"},
+		{Name: "team", Type: ai.QuestionChoice, Instructions: "Which team owns it?",
+			Options: []ai.Option{{Value: "billing", Description: "Invoices and refunds"}, {Value: "support"}}},
+	},
+})
+```
+
+- The input is text (`Input`) or a JSON object or array (`Data`), with up to 8 images. Questions are `yes_no`, `choice` (2–255 options) or `score` (2–10 levels from low to high).
+- `Decisions` follow the order of the questions. A `Refused` decision is not a "no", and a missing or impossible answer is an `invalid_response` error. A request that Gemini blocks returns every question as refused.
+- Tune thresholds for each model. Providers define `Confidence` differently, and `gemini-decision-1` never reports a yes/no probability outside 0.01–0.99, so a check such as `> 0.99` never fires. Pin a versioned Jev model instead of an alias, because probabilities shift between versions.
+- TypeSafe puts images and long input behind "danger zone" headers. The library sends them only with `typesafe.NewWithOptions(cfg, typesafe.Options{AllowImages: true, LongContext: true})`; images are otherwise `unsupported`. Jev and OpenRouter take PNG and JPEG only.
+- Limits: 400 questions for OpenAI and 1,000 for Gemini. Gemini's API is in beta.
+
+These clients follow the providers' documentation and have not been verified against live requests.
 
 ## Images
 
@@ -113,7 +137,7 @@ Usage values are pointers: nil means the count is unknown. Cached input and cach
 
 ## Testing consumers
 
-Package `aitest` is a scripted fake `ai.Provider`: `aitest.New(aitest.Reply("hi"), aitest.Calls(...), aitest.Fail(err), aitest.Func(fn))` plays steps in order. `Stream` reports a reply in one piece, `aitest.Chunks("a", "b")` in the given pieces, and `aitest.Interrupt(err, "a")` fails after some text. The fake records deep copies of requests (`Requests()`), reports unused steps (`Remaining()`), fills `Response.Message` like real providers, and returns `unexpected_call` when the script is exhausted.
+Package `aitest` is a scripted fake `ai.Provider`: `aitest.New(aitest.Reply("hi"), aitest.Calls(...), aitest.Fail(err), aitest.Func(fn))` plays steps in order. `Stream` reports a reply in one piece, `aitest.Chunks("a", "b")` in the given pieces, and `aitest.Interrupt(err, "a")` fails after some text. The fake records deep copies of requests (`Requests()`), reports unused steps (`Remaining()`), fills `Response.Message` like real providers, and returns `unexpected_call` when the script is exhausted. `aitest.NewDecider(aitest.Decide(...), aitest.DecideFail(err))` does the same for `ai.Decider`.
 
 See the [roadmap](docs/roadmap.md) for planned work.
 
