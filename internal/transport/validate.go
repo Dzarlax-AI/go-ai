@@ -23,6 +23,15 @@ func DataURL(img ai.Image) string {
 	return "data:" + img.MIME + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
 }
 
+func validImages(images []ai.Image) bool {
+	for _, img := range images {
+		if !imageMIME[img.MIME] || len(img.Data) == 0 {
+			return false
+		}
+	}
+	return len(images) <= MaxImages
+}
+
 // validateConversation checks messages, tools, tool choice and reasoning before any network activity.
 func validateConversation(r ai.Request, provider string) error {
 	bad := func() error { return ai.NewError(provider, "invalid_request", nil) }
@@ -40,13 +49,8 @@ func validateConversation(r ai.Request, provider string) error {
 			if (m.Text == "" && len(m.Images) == 0) || len(m.ToolCalls) > 0 || m.ToolResult != nil {
 				return bad()
 			}
-			for _, img := range m.Images {
-				if !imageMIME[img.MIME] || len(img.Data) == 0 {
-					return bad()
-				}
-			}
 			images += len(m.Images)
-			if images > MaxImages {
+			if images > MaxImages || !validImages(m.Images) {
 				return bad()
 			}
 		case ai.RoleAssistant:

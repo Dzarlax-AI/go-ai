@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (v0.7.0)
+
+### Added
+
+- `ai.Decider`: yes/no, choice and score questions answered with probabilities. Implemented by the new provider `typesafe` (Jev) and by the OpenAI, Gemini and OpenRouter clients.
+- `aitest.Decider`, a scripted fake.
+
+### Changed
+
+- Provider safety codes such as `prohibited_content` and `blocklist` classify as `content_policy`, and `max_tokens_exceeded` as `context_length`.
+- `aitest` request copies include image data.
+
 ## Unreleased (v0.6.0)
 
 ### Added

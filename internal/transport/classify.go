@@ -31,7 +31,7 @@ func classify(status int, body []byte) string {
 		return false
 	}
 	switch {
-	case has("context_length_exceeded", "token_limit_exceeded") ||
+	case has("context_length_exceeded", "token_limit_exceeded", "max_tokens_exceeded") ||
 		says("prompt is too long", "maximum context length", "exceed context limit", "exceeds the context window", "exceeds the maximum number of tokens allowed"):
 		return ai.CodeContextLength
 	case says("bound to a different conversation", "thought_signature", "thought signature"):
@@ -43,7 +43,8 @@ func classify(status int, body []byte) string {
 		"organization_spend_limit_exceeded", "project_spend_limit_exceeded", "api_key_spend_limit_exceeded",
 		"organization_usage_limit_exceeded") || says("credit balance is too low"):
 		return ai.CodeQuota
-	case has("content_policy_violation", "misalignment_policy_violation"):
+	case has("content_policy_violation", "misalignment_policy_violation",
+		"safety", "prohibited_content", "blocklist", "image_safety", "content_blocked"):
 		return ai.CodeContentPolicy
 	case status == 401 || has("authentication_error", "invalid_api_key", "api_key_invalid"):
 		return ai.CodeAuth
@@ -68,7 +69,8 @@ func classify(status int, body []byte) string {
 }
 
 // errorFields collects lower-case identifiers (code, type, status, reason, error_type) and the message from the error
-// shapes the supported APIs use. The error is an "error" object, an "error" string, or the top-level object itself.
+// shapes the supported APIs use. The error is an "error" object, an "error" or "detail" string, a "detail" object, or
+// the top-level object itself.
 func errorFields(body []byte) (map[string]bool, string) {
 	ids := map[string]bool{}
 	var top map[string]any
@@ -87,6 +89,13 @@ func errorFields(body []byte) (map[string]bool, string) {
 		}
 	}
 	collect(top)
+	switch d := top["detail"].(type) {
+	case string:
+		ids[strings.ToLower(d)] = true
+		message += " " + strings.ToLower(d)
+	case map[string]any:
+		collect(d)
+	}
 	switch e := top["error"].(type) {
 	case string:
 		message += " " + strings.ToLower(e)
