@@ -38,7 +38,9 @@ Priorities were set on 2026-12-05.
 | 17 | Typed provider-specific options | unscheduled |
 | 18 | Model capability catalog | v0.9 |
 
-## Planned versions
+## Versions
+
+v0.5 to v0.10 were released together as v0.10.0 on 2026-12-22.
 
 | Version | Scope |
 |---|---|

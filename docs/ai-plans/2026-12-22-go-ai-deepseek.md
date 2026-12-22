@@ -1,6 +1,6 @@
 # DeepSeek provider (v0.10)
 
-**Status: implemented on `feat/deepseek`; checked live on 2026-12-22**
+**Status: released in v0.10.0; checked live on 2026-12-22**
 
 ## Goal
 
