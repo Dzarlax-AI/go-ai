@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -431,11 +431,17 @@ func integral(num json.Number) (int64, bool) {
 	if i, err := num.Int64(); err == nil {
 		return i, true
 	}
-	f, err := num.Float64()
-	if err != nil || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
+	// Bound the exponent first: exact arithmetic on 1e999999999 would need gigabytes.
+	if i := strings.IndexAny(num.String(), "eE"); i >= 0 {
+		if e, err := strconv.Atoi(num.String()[i+1:]); err != nil || e < -100 || e > 100 {
+			return 0, false
+		}
+	}
+	r, ok := new(big.Rat).SetString(num.String())
+	if !ok || !r.IsInt() || !r.Num().IsInt64() {
 		return 0, false
 	}
-	return int64(f), true
+	return r.Num().Int64(), true
 }
 
 // scalarType is the JSON Schema type of a decoded constant, or nil if it is not a scalar.

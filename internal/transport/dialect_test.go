@@ -111,3 +111,16 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegralIsExact(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "1.0": 1, "1e0": 1, "1.5E1": 15, "100e-2": 1, "-2.0": -2, "9007199254740993.0": 9007199254740993} {
+		if got, ok := integral(json.Number(in)); !ok || got != want {
+			t.Errorf("%s: got %d %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"1.5", "1e-1", "1.0000000000000001", "9223372036854775808", "1e999999999", "1e-999999999", "1e99999999999999999999"} {
+		if got, ok := integral(json.Number(in)); ok {
+			t.Errorf("%s: accepted as %d", in, got)
+		}
+	}
+}
