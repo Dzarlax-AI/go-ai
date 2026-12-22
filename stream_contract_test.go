@@ -370,6 +370,7 @@ func TestStreamRequestErrors(t *testing.T) {
 		{"openrouter", "", `data: {"id":"gen-1","choices":[{"delta":{},"finish_reason":"error","error":{"code":400}}]}`, 400},
 		{"openrouter", "application/json; charset=utf-8", `{"id":"gen-1","error":{"code":400}}`, 400},
 		{"openai", "", `data: {"type":"error","code":"invalid_api_key"}`, 401},
+		{"openai", "", `data: {"type":"error","code":"api_key_invalid"}`, 401},
 		{"openai", "", `data: {"type":"error","code":"new_code"}`, 500},
 		{"openai", "application/json", `{"error":{"type":"invalid_request_error","code":null}}`, 400},
 		{"anthropic", "application/json", `{"type":"error","error":{"type":"authentication_error"}}`, 401},
