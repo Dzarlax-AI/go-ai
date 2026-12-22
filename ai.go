@@ -55,11 +55,13 @@ type Request struct {
 	StableInstructions string
 	Messages           []Message
 	Tools              []Tool
-	ToolChoice         ToolChoice
-	Reasoning          *Reasoning
-	Schema             json.RawMessage
-	Temperature        *float64
-	MaxOutputTokens    *int
+	// ProviderTools are tools the provider runs itself, such as web search. None are used unless listed here.
+	ProviderTools   []ProviderTool
+	ToolChoice      ToolChoice
+	Reasoning       *Reasoning
+	Schema          json.RawMessage
+	Temperature     *float64
+	MaxOutputTokens *int
 }
 
 // SystemText returns StableInstructions and Instructions joined by a blank line, for providers that take one system text.
@@ -149,7 +151,7 @@ const (
 	ToolForce ToolMode = "tool"
 )
 
-// ToolChoice controls tool use. The zero value leaves the provider default (auto when tools are present).
+// ToolChoice controls tool use. ToolRequired and ToolForce need Tools; ProviderTools alone are not enough. The zero value leaves the provider default (auto when tools are present).
 type ToolChoice struct {
 	Mode ToolMode
 	Name string
@@ -188,7 +190,10 @@ type IncompleteReason string
 const (
 	IncompleteMaxOutputTokens IncompleteReason = "max_output_tokens"
 	IncompleteContentFilter   IncompleteReason = "content_filter"
-	IncompleteOther           IncompleteReason = "other"
+	// IncompletePaused means that the provider interrupted a long turn of its own tools (Claude). To continue, send the
+	// same request with Response.Message appended unchanged; repeat while the answer is paused.
+	IncompletePaused IncompleteReason = "paused"
+	IncompleteOther  IncompleteReason = "other"
 )
 
 // CachedInputTokens (cache reads) and CacheWriteTokens are subsets of InputTokens, and ReasoningTokens a subset of
@@ -208,9 +213,12 @@ type Response struct {
 	Text, Provider, Model, FinishReason, RequestID string
 	Status                                         Status
 	IncompleteReason                               IncompleteReason
-	ToolCalls                                      []ToolCall
-	Message                                        Message
-	Usage                                          Usage
+	// ToolCalls are calls for the caller to run. Calls that the provider ran itself are only in Message.State.
+	ToolCalls []ToolCall
+	// Citations are the sources that provider tools found.
+	Citations []Citation
+	Message   Message
+	Usage     Usage
 }
 
 // Config configures a provider. A nil HTTPClient means a client with a 10-minute timeout, because reasoning models can

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	// maxEvent bounds one event; a terminal event can carry the whole response.
+	// maxEvent bounds one event, unless the response limit is higher; a terminal event can carry the whole response.
 	maxEvent = 4 << 20
 	// maxStream bounds the raw stream, whose events are far larger than the text they carry.
 	maxStream = 64 << 20
@@ -60,8 +60,9 @@ func (on Emitter) send(e ai.Event) error {
 	return nil
 }
 
-// Stream performs one POST attempt whose answer is a server-sent event stream, and returns the assembled response body.
-func Stream(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, a Assembler, idHeaders ...string) ([]byte, string, error) {
+// Stream performs one POST attempt whose answer is a server-sent event stream, and returns the assembled response body,
+// of at most limit bytes.
+func Stream(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, limit int64, a Assembler, idHeaders ...string) ([]byte, string, error) {
 	h := map[string]string{"Accept": "text/event-stream"}
 	for k, v := range headers {
 		h[k] = v
@@ -73,9 +74,9 @@ func Stream(ctx context.Context, cfg ai.Config, provider, endpoint string, heade
 	defer resp.Body.Close()
 	// A failure can arrive as an ordinary JSON body instead of a stream; the caller parses it like any other answer.
 	if kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); kind == "application/json" {
-		return readBody(ctx, provider, id, resp.Body)
+		return readBody(ctx, provider, id, resp.Body, limit)
 	}
-	b, err := readStream(ctx, provider, resp.Body, a)
+	b, err := readStream(ctx, provider, resp.Body, limit, a)
 	if err != nil {
 		var cb callbackError
 		if errors.As(err, &cb) {
@@ -120,17 +121,19 @@ func scanLines() bufio.SplitFunc {
 	}
 }
 
-func readStream(ctx context.Context, provider string, r io.Reader, a Assembler) ([]byte, error) {
+func readStream(ctx context.Context, provider string, r io.Reader, limit int64, a Assembler) ([]byte, error) {
 	limited := &io.LimitedReader{R: r, N: maxStream + 1}
 	lines := bufio.NewScanner(limited)
-	lines.Buffer(make([]byte, 0, 64<<10), maxEvent)
+	// An event can hold the whole response, plus its envelope.
+	eventLimit := int(max(maxEvent, limit)) + 64<<10
+	lines.Buffer(make([]byte, 0, 64<<10), eventLimit)
 	lines.Split(scanLines())
 	finish := func() ([]byte, error) {
 		b, ok := a.Body()
 		if !ok {
 			return nil, interrupted(provider)
 		}
-		if len(b) > MaxResponse {
+		if int64(len(b)) > limit {
 			return nil, ai.NewError(provider, "response_too_large", nil)
 		}
 		return b, nil
@@ -167,7 +170,7 @@ func readStream(ctx context.Context, provider string, r io.Reader, a Assembler) 
 		}
 		data = append(data, bytes.TrimPrefix(value, []byte(" "))...)
 		pending = true
-		if len(data) > maxEvent {
+		if len(data) > eventLimit {
 			return nil, ai.NewError(provider, "response_too_large", nil)
 		}
 	}

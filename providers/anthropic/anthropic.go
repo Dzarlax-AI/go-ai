@@ -20,6 +20,9 @@ const (
 
 var media = transport.Media{PDF: true, Results: true}
 
+var providerTools = transport.ProviderTools{Types: map[ai.ProviderToolType]bool{ai.ProviderWebSearch: true, ai.ProviderWebFetch: true,
+	ai.ProviderCodeExecution: true, ai.ProviderMCP: true}}
+
 type Client struct{ cfg ai.Config }
 
 var (
@@ -50,6 +53,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	if err := media.Check(name, r.Messages); err != nil {
 		return out, err
 	}
+	if err := providerTools.Check(name, r.ProviderTools); err != nil {
+		return out, err
+	}
 	if r.Temperature != nil {
 		return out, transport.Unsupported(name)
 	}
@@ -74,8 +80,8 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	case r.Instructions != "":
 		body["system"] = r.Instructions
 	}
-	if len(r.Tools) > 0 {
-		tools := make([]any, 0, len(r.Tools))
+	if len(r.Tools)+len(r.ProviderTools) > 0 {
+		tools := make([]any, 0, len(r.Tools)+len(r.ProviderTools))
 		for _, t := range r.Tools {
 			params, err := transport.ToolSchema(t.Parameters, transport.ClaudeSchema, t.Strict)
 			if err != nil {
@@ -90,7 +96,17 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 			}
 			tools = append(tools, tool)
 		}
+		var servers []any
+		for _, t := range r.ProviderTools {
+			tools = append(tools, providerTool(t))
+			if t.MCP != nil {
+				servers = append(servers, mcpServer(*t.MCP))
+			}
+		}
 		body["tools"] = tools
+		if len(servers) > 0 {
+			body["mcp_servers"] = servers
+		}
 	}
 	prefix := newFingerprint(r, body["tools"])
 	if len(r.Messages) == 0 {
@@ -98,9 +114,16 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		prefix.addMessage(messages[0])
 		body["messages"] = messages
 	} else {
-		messages, saved := buildMessages(r.Messages)
+		plan := planReplay(r.Messages)
+		messages, saved, ok := buildMessages(r.Messages, plan)
+		if !ok {
+			return out, ai.NewError(name, "invalid_request", nil)
+		}
+		if id := openContainer(r, plan); id != "" {
+			body["container"] = id
+		}
 		// Models with a thinking budget predate the prefix check and need the open turn's thinking back.
-		bindThinking(prefix, messages, saved, r.Reasoning == nil || r.Reasoning.BudgetTokens == nil)
+		messages = bindThinking(prefix, messages, saved, r.Reasoning == nil || r.Reasoning.BudgetTokens == nil)
 		if cache {
 			// A mark on the last block lets the next call of a tool loop reuse the whole conversation.
 			markLast(messages)
@@ -151,14 +174,17 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		endpoint = "https://api.anthropic.com/v1"
 	}
 	headers := map[string]string{"x-api-key": c.cfg.APIKey, "anthropic-version": version}
+	if body["mcp_servers"] != nil {
+		headers["anthropic-beta"] = mcpBeta
+	}
 	endpoint += "/messages"
 	var b []byte
 	var id string
 	if on == nil {
-		b, id, err = transport.Do(ctx, c.cfg, name, endpoint, headers, body, "request-id")
+		b, id, err = transport.Do(ctx, c.cfg, name, endpoint, headers, body, transport.ResponseLimit(r), "request-id")
 	} else {
 		body["stream"] = true
-		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint, headers, body, &assembler{on: on}, "request-id")
+		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint, headers, body, transport.ResponseLimit(r), &assembler{on: on}, "request-id")
 	}
 	out.RequestID = id
 	if err != nil {
@@ -173,7 +199,10 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		Model      string            `json:"model"`
 		StopReason string            `json:"stop_reason"`
 		Content    []json.RawMessage `json:"content"`
-		Usage      *struct {
+		Container  struct {
+			ID string `json:"id"`
+		} `json:"container"`
+		Usage *struct {
 			Input         *int `json:"input_tokens"`
 			Output        *int `json:"output_tokens"`
 			CacheRead     *int `json:"cache_read_input_tokens"`
@@ -220,6 +249,8 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		return out, nil
 	}
 	text, calls, ok := parseContent(v.Content)
+	out.Citations = citations(v.Content)
+	state := transport.WrapBoundState(name, transport.Bound{Prefix: prefix.sum(), Container: v.Container.ID}, v.Content)
 	switch v.StopReason {
 	case "end_turn", "stop_sequence", "tool_use":
 		if !ok || (text == "" && len(calls) == 0) {
@@ -231,7 +262,17 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		out.Status = ai.Complete
 		out.Text = text
 		out.ToolCalls = calls
-		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: transport.WrapBoundState(name, prefix.sum(), v.Content)}
+		out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, ToolCalls: calls, State: state}
+	case "pause_turn":
+		if !ok || len(calls) > 0 {
+			return out, ai.NewError(name, "invalid_response", nil)
+		}
+		out.Status = ai.Incomplete
+		out.IncompleteReason = ai.IncompletePaused
+		out.Text = text
+		if len(v.Content) > 0 {
+			out.Message = ai.Message{Role: ai.RoleAssistant, Text: text, State: state}
+		}
 	default:
 		out.Status = ai.Incomplete
 		if v.StopReason == "max_tokens" {
@@ -273,6 +314,8 @@ func parseContent(blocks []json.RawMessage) (text string, calls []ai.ToolCall, o
 				continue
 			}
 			calls = append(calls, ai.ToolCall{ID: blk.ID, Name: blk.Name, Arguments: args})
+		case "server_tool_use", "mcp_tool_use":
+			ok = ok && blk.ID != "" && json.Valid(blk.Input)
 		}
 	}
 	return text, calls, ok
@@ -300,8 +343,9 @@ func markLast(messages []any) {
 	}
 }
 
-// buildMessages encodes the conversation. saved holds, for each encoded message, the prefix recorded in its State.
-func buildMessages(messages []ai.Message) (out []any, saved []string) {
+// buildMessages encodes the conversation. saved holds, for each encoded message, the prefix recorded in its State. ok is
+// false if a turn has nothing to send, which happens to a paused turn that cannot be replayed.
+func buildMessages(messages []ai.Message, plan []*savedTurn) (out []any, saved []string, ok bool) {
 	out = make([]any, 0, len(messages))
 	for i := 0; i < len(messages); i++ {
 		m := messages[i]
@@ -309,12 +353,19 @@ func buildMessages(messages []ai.Message) (out []any, saved []string) {
 		case ai.RoleUser:
 			out = append(out, map[string]any{"role": "user", "content": userContent(m)})
 		case ai.RoleAssistant:
-			if turn, ok := replayed(m); ok {
+			if turn := plan[i]; turn != nil {
 				out = append(out, map[string]any{"role": "assistant", "content": turn.Content})
 				saved = append(saved, turn.Prefix)
 				continue
 			}
-			out = append(out, map[string]any{"role": "assistant", "content": rebuiltContent(m)})
+			content := rebuiltContent(m)
+			if len(content) == 0 {
+				if i+1 < len(messages) && messages[i+1].Role == ai.RoleAssistant {
+					continue // the next message goes on with the turn
+				}
+				return nil, nil, false
+			}
+			out = append(out, map[string]any{"role": "assistant", "content": content})
 		case ai.RoleTool:
 			var content []any
 			for ; i < len(messages) && messages[i].Role == ai.RoleTool; i++ {
@@ -334,7 +385,7 @@ func buildMessages(messages []ai.Message) (out []any, saved []string) {
 		}
 		saved = append(saved, "")
 	}
-	return out, saved
+	return out, saved, true
 }
 
 // resultContent encodes a tool result: a string, or blocks if it has attachments. The API has rejected images in

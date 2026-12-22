@@ -92,7 +92,7 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if endpoint == "" {
 		endpoint = "https://api.typesafe.ai/v1"
 	}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/systemone", headers, body, "x-request-id")
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/systemone", headers, body, transport.MaxResponse, "x-request-id")
 	out.RequestID = id
 	if err != nil {
 		return out, err

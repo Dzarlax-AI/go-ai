@@ -13,15 +13,16 @@ type part = map[string]json.RawMessage
 
 // assembler joins stream chunks, each of which is a partial GenerateContentResponse.
 type assembler struct {
-	on     transport.Emitter
-	batch  string
-	calls  int
-	top    map[string]json.RawMessage
-	parts  []part
-	text   strings.Builder // text of the last part while merging
-	open   bool            // the last part is still open for merging
-	finish string
-	block  bool
+	on        transport.Emitter
+	batch     string
+	calls     int
+	top       map[string]json.RawMessage
+	parts     []part
+	text      strings.Builder // text of the last part while merging
+	open      bool            // the last part is still open for merging
+	grounding groundingParts
+	finish    string
+	block     bool
 }
 
 // apiError is an error that arrives with HTTP status 200.
@@ -48,6 +49,7 @@ func (a *assembler) Event(data []byte) (bool, error) {
 			Content      struct {
 				Parts []part `json:"parts"`
 			} `json:"content"`
+			Grounding json.RawMessage `json:"groundingMetadata"`
 		} `json:"candidates"`
 	}
 	var top map[string]json.RawMessage
@@ -74,6 +76,10 @@ func (a *assembler) Event(data []byte) (bool, error) {
 	if c.FinishReason != "" {
 		a.finish = c.FinishReason
 	}
+	var g groundingParts
+	_ = json.Unmarshal(c.Grounding, &g)
+	a.grounding.Chunks = append(a.grounding.Chunks, g.Chunks...)
+	a.grounding.Supports = append(a.grounding.Supports, g.Supports...)
 	for _, p := range c.Content.Parts {
 		if err := a.add(p); err != nil {
 			return false, err
@@ -161,7 +167,7 @@ func (a *assembler) Body() ([]byte, bool) {
 	}
 	a.closeText()
 	if a.finish != "" {
-		c, err := transport.Marshal([]any{map[string]any{"finishReason": a.finish, "content": map[string]any{"role": "model", "parts": a.parts}}})
+		c, err := transport.Marshal([]any{map[string]any{"finishReason": a.finish, "content": map[string]any{"role": "model", "parts": a.parts}, "groundingMetadata": a.grounding}})
 		if err != nil {
 			return nil, false
 		}

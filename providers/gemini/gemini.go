@@ -23,6 +23,9 @@ const localPrefix = "local_"
 
 var localIDs = regexp.MustCompile(`^local_[0-9a-f]+_[0-9]+$`)
 
+var providerTools = transport.ProviderTools{Types: map[ai.ProviderToolType]bool{ai.ProviderWebSearch: true, ai.ProviderWebFetch: true,
+	ai.ProviderCodeExecution: true}, MaxDomains: -1}
+
 type Client struct{ cfg ai.Config }
 
 var (
@@ -53,6 +56,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	// Function responses with media need Gemini 3 or later.
 	media := transport.Media{PDF: true, Audio: true, Video: true, NoResultGIF: true, Results: !strings.HasPrefix(r.Model, "gemini-1") && !strings.HasPrefix(r.Model, "gemini-2")}
 	if err := media.Check(name, r.Messages); err != nil {
+		return out, err
+	}
+	if err := providerTools.Check(name, r.ProviderTools); err != nil {
 		return out, err
 	}
 	schema, err := transport.Schema(r.Schema, transport.GeminiSchema)
@@ -92,6 +98,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	if sys := r.SystemText(); sys != "" {
 		body["systemInstruction"] = map[string]any{"parts": []any{map[string]string{"text": sys}}}
 	}
+	var tools []any
 	if len(r.Tools) > 0 {
 		decls := make([]any, 0, len(r.Tools))
 		for _, t := range r.Tools {
@@ -108,9 +115,25 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 			}
 			decls = append(decls, decl)
 		}
-		body["tools"] = []any{map[string]any{"functionDeclarations": decls}}
+		tools = append(tools, map[string]any{"functionDeclarations": decls})
 	}
-	if mode := r.ToolChoice.Mode; mode != "" {
+	for _, t := range r.ProviderTools {
+		key := map[ai.ProviderToolType]string{ai.ProviderWebSearch: "googleSearch", ai.ProviderWebFetch: "urlContext", ai.ProviderCodeExecution: "codeExecution"}[t.Type]
+		tools = append(tools, map[string]any{key: map[string]any{}})
+	}
+	if len(tools) > 0 {
+		body["tools"] = tools
+	}
+	if mode := r.ToolChoice.Mode; len(r.ProviderTools) > 0 {
+		// The mode governs functions only: "none" would not stop the provider's tools, and a combination allows neither
+		// AUTO nor, as far as documented, a forced call.
+		if mode != "" && mode != ai.ToolAuto {
+			return out, transport.Unsupported(name)
+		}
+		if len(r.Tools) > 0 {
+			body["toolConfig"] = map[string]any{"includeServerSideToolInvocations": true, "functionCallingConfig": map[string]any{"mode": "VALIDATED"}}
+		}
+	} else if mode != "" {
 		fc := map[string]any{}
 		switch mode {
 		case ai.ToolAuto:
@@ -135,9 +158,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	var b []byte
 	var id string
 	if on == nil {
-		b, id, err = transport.Do(ctx, c.cfg, name, endpoint+":generateContent", headers, body, "x-request-id")
+		b, id, err = transport.Do(ctx, c.cfg, name, endpoint+":generateContent", headers, body, transport.ResponseLimit(r), "x-request-id")
 	} else {
-		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint+":streamGenerateContent?alt=sse", headers, body, &assembler{on: on, batch: batch}, "x-request-id")
+		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint+":streamGenerateContent?alt=sse", headers, body, transport.ResponseLimit(r), &assembler{on: on, batch: batch}, "x-request-id")
 	}
 	out.RequestID = id
 	if err != nil {
@@ -154,6 +177,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 			Content      struct {
 				Parts []map[string]json.RawMessage `json:"parts"`
 			} `json:"content"`
+			Grounding json.RawMessage `json:"groundingMetadata"`
 		} `json:"candidates"`
 		Usage *struct {
 			Total     *int `json:"totalTokenCount"`
@@ -218,6 +242,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		out.Status = ai.Incomplete
 	}
 	out.Text = text
+	var sources grounding
+	_ = json.Unmarshal(candidate.Grounding, &sources) // malformed fields only cost their citations
+	out.Citations = sources.citations(candidate.Content.Parts, text)
 	if out.Status == ai.Incomplete {
 		if candidate.FinishReason == "MAX_TOKENS" {
 			out.IncompleteReason = ai.IncompleteMaxOutputTokens
@@ -379,7 +406,9 @@ func buildContents(messages []ai.Message) []any {
 				}
 				parts = append(parts, map[string]any{"functionCall": fc})
 			}
-			contents = append(contents, map[string]any{"role": "model", "parts": parts})
+			if len(parts) > 0 { // otherwise it holds only another provider's State
+				contents = append(contents, map[string]any{"role": "model", "parts": parts})
+			}
 		case ai.RoleTool:
 			res := m.ToolResult
 			call, pos := findCall(messages, i, res.CallID)

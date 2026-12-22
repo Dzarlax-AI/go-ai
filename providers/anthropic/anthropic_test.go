@@ -336,7 +336,7 @@ func TestStopReasons(t *testing.T) {
 	}
 	f = &rt{resp: `{"stop_reason":"pause_turn","content":[]}`}
 	resp, err = gen(t, f, ai.Request{Prompt: "x"})
-	if err != nil || resp.Status != ai.Incomplete || resp.IncompleteReason != ai.IncompleteOther || resp.Message.Role != "" {
+	if err != nil || resp.Status != ai.Incomplete || resp.IncompleteReason != ai.IncompletePaused || resp.Message.Role != "" {
 		t.Fatalf("%v %+v", err, resp)
 	}
 	f = &rt{resp: `{"stop_reason":"refusal","content":[{"type":"text","text":"no"}]}`}

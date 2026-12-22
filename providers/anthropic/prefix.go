@@ -17,17 +17,17 @@ import (
 
 // savedTurn is the replayable form of an assistant turn. Prefix is empty in State written before v0.5.
 type savedTurn struct {
-	Prefix  string
+	transport.Bound
 	Content []json.RawMessage
 }
 
 // replayed returns the saved turn of an assistant message if its content still matches the message.
 func replayed(m ai.Message) (savedTurn, bool) {
-	data, prefix, ok := transport.UnwrapBoundState(name, m.State)
+	data, bound, ok := transport.UnwrapBoundState(name, m.State)
 	if !ok {
 		return savedTurn{}, false
 	}
-	turn := savedTurn{Prefix: prefix}
+	turn := savedTurn{Bound: bound}
 	if json.Unmarshal(data, &turn.Content) != nil {
 		return savedTurn{}, false
 	}
@@ -99,8 +99,8 @@ func withoutThinking(blocks []json.RawMessage) []json.RawMessage {
 
 // bindThinking adds messages to f and removes thinking whose prefix changed. Blocks must form an unbroken run, so all
 // thinking up to the last changed turn goes; later turns stay valid. saved holds the prefix recorded for each message,
-// or "" if there is none.
-func bindThinking(f fingerprint, messages []any, saved []string, drop bool) {
+// or "" if there is none. A paused turn that held nothing else is left out.
+func bindThinking(f fingerprint, messages []any, saved []string, drop bool) []any {
 	last := -1
 	for i, m := range messages {
 		if saved[i] != "" && saved[i] != f.sum() {
@@ -109,12 +109,19 @@ func bindThinking(f fingerprint, messages []any, saved []string, drop bool) {
 		f.addMessage(m)
 	}
 	if !drop {
-		return
+		return messages
 	}
-	for i := 0; i <= last; i++ {
-		msg, _ := messages[i].(map[string]any)
-		if blocks, ok := msg["content"].([]json.RawMessage); ok {
-			msg["content"] = withoutThinking(blocks)
+	kept := messages[:0]
+	for i, m := range messages {
+		msg, _ := m.(map[string]any)
+		if blocks, ok := msg["content"].([]json.RawMessage); ok && i <= last {
+			blocks = withoutThinking(blocks)
+			if len(blocks) == 0 {
+				continue
+			}
+			msg["content"] = blocks
 		}
+		kept = append(kept, m)
 	}
+	return kept
 }

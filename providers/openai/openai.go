@@ -15,6 +15,11 @@ var api = responses.API{
 	Schema:     transport.OpenAISchema,
 	StrictFlag: true,
 	Media:      transport.Media{PDF: true, Audio: true, Results: true},
+	Tools: transport.ProviderTools{Types: map[ai.ProviderToolType]bool{ai.ProviderWebSearch: true, ai.ProviderCodeExecution: true,
+		ai.ProviderMCP: true}, MaxDomains: 100},
+	BlockedKey: "blocked_domains",
+	Approval:   true,
+	Container:  true,
 	Efforts: map[ai.Effort]bool{ai.EffortNone: true, ai.EffortMinimal: true, ai.EffortLow: true, ai.EffortMedium: true,
 		ai.EffortHigh: true, ai.EffortXHigh: true, ai.EffortMax: true},
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased (v0.9.0)
+
+### Added
+
+- `Request.ProviderTools`: web search, web fetch, code execution, X search and remote MCP servers run by the provider, where it supports them.
+- `Response.Citations`: the sources those tools found, with byte ranges in the text.
+- `IncompletePaused`: Claude interrupted a long turn of its own tools; `Response.Message` continues it.
+- `ai.Embedder` for OpenAI, Gemini and OpenRouter, and the fake `aitest.Embedder`.
+- Package `models`: a dated catalog of documented model limits and capabilities.
+
+### Changed
+
+- A Claude `pause_turn` was `IncompleteOther` without State; it is now `IncompletePaused`, and its message can be continued.
+- With provider tools, a response may have up to 16 MiB instead of 2 MiB.
+- `aitest` returns a separate copy of the scripted response on every call.
+
 ## Unreleased (v0.8.0)
 
 ### Added

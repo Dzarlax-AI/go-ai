@@ -41,7 +41,7 @@ func validateConversation(r ai.Request, provider string) error {
 	calls := map[string]bool{}
 	images, files, size := 0, 0, 0
 	tooLarge := ai.NewError(provider, "request_too_large_or_invalid", nil)
-	for _, m := range r.Messages {
+	for i, m := range r.Messages {
 		if m.Role != ai.RoleUser && len(m.Images)+len(m.Files) > 0 {
 			return bad()
 		}
@@ -59,7 +59,9 @@ func validateConversation(r ai.Request, provider string) error {
 				return tooLarge
 			}
 		case ai.RoleAssistant:
-			if (m.Text == "" && len(m.ToolCalls) == 0) || m.ToolResult != nil {
+			// A turn that carries only State is left out of the request if the next message goes on with it.
+			continued := len(m.State) > 0 && i+1 < len(r.Messages) && r.Messages[i+1].Role == ai.RoleAssistant
+			if (m.Text == "" && len(m.ToolCalls) == 0 && !continued && !pausedTurn(provider, m)) || m.ToolResult != nil {
 				return bad()
 			}
 			for _, c := range m.ToolCalls {
@@ -94,13 +96,16 @@ func validateConversation(r ai.Request, provider string) error {
 		}
 		names[t.Name] = true
 	}
+	if !validProviderTools(r.ProviderTools) {
+		return bad()
+	}
 	switch r.ToolChoice.Mode {
 	case "":
 		if r.ToolChoice.Name != "" {
 			return bad()
 		}
 	case ai.ToolAuto, ai.ToolNone, ai.ToolRequired:
-		if r.ToolChoice.Name != "" || len(r.Tools) == 0 {
+		if r.ToolChoice.Name != "" || len(r.Tools) == 0 && (r.ToolChoice.Mode == ai.ToolRequired || len(r.ProviderTools) == 0) {
 			return bad()
 		}
 	case ai.ToolForce:

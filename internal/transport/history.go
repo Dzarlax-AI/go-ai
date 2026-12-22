@@ -10,24 +10,34 @@ import (
 	ai "github.com/Dzarlax-AI/go-ai"
 )
 
+// Bound is what State records besides the provider's data. It sits next to the data, so versions that do not know it
+// still read the data.
+type Bound struct {
+	// Prefix is a fingerprint of the request before the turn. The data is valid only after the same prefix.
+	Prefix string `json:"prefix,omitempty"`
+	// Container is the ID of the sandbox in which the provider ran code.
+	Container string `json:"container,omitempty"`
+}
+
 type state struct {
-	Provider string          `json:"provider"`
-	Prefix   string          `json:"prefix,omitempty"`
-	Data     json.RawMessage `json:"data"`
+	Provider string `json:"provider"`
+	Bound
+	Data json.RawMessage `json:"data"`
 }
 
 // WrapState tags provider data so it is only replayed to the provider that produced it. HTML escaping is disabled so
 // the provider's bytes, including tool arguments, survive unchanged.
-func WrapState(provider string, data any) json.RawMessage { return WrapBoundState(provider, "", data) }
+func WrapState(provider string, data any) json.RawMessage {
+	return WrapBoundState(provider, Bound{}, data)
+}
 
-// WrapBoundState is WrapState for data that is valid only after the request prefix that the fingerprint identifies.
-// The prefix sits next to the data, so versions that do not know it still read the data.
-func WrapBoundState(provider, prefix string, data any) json.RawMessage {
+// WrapBoundState is WrapState that also records bound.
+func WrapBoundState(provider string, bound Bound, data any) json.RawMessage {
 	b, err := Marshal(data)
 	if err != nil {
 		return nil
 	}
-	out, err := Marshal(state{Provider: provider, Prefix: prefix, Data: b})
+	out, err := Marshal(state{Provider: provider, Bound: bound, Data: b})
 	if err != nil {
 		return nil
 	}
@@ -51,16 +61,16 @@ func UnwrapState(provider string, raw json.RawMessage) (json.RawMessage, bool) {
 	return data, ok
 }
 
-// UnwrapBoundState is UnwrapState that also returns the prefix fingerprint, or "" if none was recorded.
-func UnwrapBoundState(provider string, raw json.RawMessage) (json.RawMessage, string, bool) {
+// UnwrapBoundState is UnwrapState that also returns what was recorded besides the data.
+func UnwrapBoundState(provider string, raw json.RawMessage) (json.RawMessage, Bound, bool) {
 	if len(raw) == 0 {
-		return nil, "", false
+		return nil, Bound{}, false
 	}
 	var s state
 	if json.Unmarshal(raw, &s) != nil || s.Provider != provider || len(s.Data) == 0 {
-		return nil, "", false
+		return nil, Bound{}, false
 	}
-	return s.Data, s.Prefix, true
+	return s.Data, s.Bound, true
 }
 
 // SameTurn reports whether text and calls, decoded from saved state, still match the message the caller sent back.

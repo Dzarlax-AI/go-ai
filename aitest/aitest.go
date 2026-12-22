@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -118,6 +119,12 @@ func (p *Provider) applyDefaults(resp ai.Response, r ai.Request) ai.Response {
 	}
 	if resp.Status == "" {
 		resp.Status = ai.Complete
+	}
+	resp.Message = copyMessage(resp.Message)
+	resp.Citations = slices.Clone(resp.Citations)
+	u := &resp.Usage
+	for _, n := range []**int{&u.InputTokens, &u.OutputTokens, &u.TotalTokens, &u.CachedInputTokens, &u.CacheWriteTokens, &u.ReasoningTokens} {
+		*n = copyPtr(*n)
 	}
 	resp.ToolCalls = normalizeCalls(resp.ToolCalls)
 	resp.Message.ToolCalls = normalizeCalls(resp.Message.ToolCalls)
@@ -248,19 +255,23 @@ func copyPtr[T any](p *T) *T {
 	return &v
 }
 
+func copyMessage(m ai.Message) ai.Message {
+	m.Images = copyImages(m.Images)
+	m.ToolCalls = copyCalls(m.ToolCalls)
+	m.Files = copyFiles(m.Files)
+	if m.ToolResult = copyPtr(m.ToolResult); m.ToolResult != nil {
+		m.ToolResult.Images = copyImages(m.ToolResult.Images)
+		m.ToolResult.Files = copyFiles(m.ToolResult.Files)
+	}
+	m.State = copyBytes(m.State)
+	return m
+}
+
 func copyRequest(r ai.Request) ai.Request {
 	if r.Messages != nil {
 		msgs := make([]ai.Message, len(r.Messages))
 		for i, m := range r.Messages {
-			m.Images = copyImages(m.Images)
-			m.ToolCalls = copyCalls(m.ToolCalls)
-			m.Files = copyFiles(m.Files)
-			if m.ToolResult = copyPtr(m.ToolResult); m.ToolResult != nil {
-				m.ToolResult.Images = copyImages(m.ToolResult.Images)
-				m.ToolResult.Files = copyFiles(m.ToolResult.Files)
-			}
-			m.State = copyBytes(m.State)
-			msgs[i] = m
+			msgs[i] = copyMessage(m)
 		}
 		r.Messages = msgs
 	}
@@ -271,6 +282,18 @@ func copyRequest(r ai.Request) ai.Request {
 			tools[i] = t
 		}
 		r.Tools = tools
+	}
+	if r.ProviderTools != nil {
+		tools := make([]ai.ProviderTool, len(r.ProviderTools))
+		for i, t := range r.ProviderTools {
+			t.AllowedDomains = slices.Clone(t.AllowedDomains)
+			t.BlockedDomains = slices.Clone(t.BlockedDomains)
+			if t.MCP = copyPtr(t.MCP); t.MCP != nil {
+				t.MCP.AllowedTools = slices.Clone(t.MCP.AllowedTools)
+			}
+			tools[i] = t
+		}
+		r.ProviderTools = tools
 	}
 	r.Schema = copyBytes(r.Schema)
 	if r.Reasoning != nil {

@@ -1,6 +1,6 @@
 # go-ai
 
-A small, provider-neutral Go library for text, structured JSON, conversations and tool calling with OpenAI Responses, Gemini generateContent, Claude Messages, xAI (Grok) Responses and OpenRouter Chat Completions. It requires Go 1.25 or later and has no external dependencies.
+A small, provider-neutral Go library for text, structured JSON, conversations, tool calling and embeddings with OpenAI Responses, Gemini generateContent, Claude Messages, xAI (Grok) Responses and OpenRouter Chat Completions. It requires Go 1.25 or later and has no external dependencies.
 
 ```sh
 go get github.com/Dzarlax-AI/go-ai
@@ -12,15 +12,15 @@ Construct a provider with `openai.New`, `gemini.New`, `anthropic.New`, `xai.New`
 
 `Config.APIKey` is required; the library does not load environment variables. `Config.HTTPClient` and `Config.BaseURL` are optional. BaseURL is the API collection, not a per-model template: OpenAI ends in `/v1`, Gemini in `/v1beta/models` (or another version's `/models`), Claude in `/v1`, xAI in `/v1`, OpenRouter in `/api/v1`, TypeSafe in `/v1`. The default client has a 10-minute timeout, because reasoning models can take minutes to answer; set a context deadline or supply your own client for shorter limits.
 
-Each call performs at most one HTTP attempt and does not follow redirects or retry. Callers own retry policy, application-level validation, and safe handling of generated text. Request and response bodies are bounded to 32 MiB and 2 MiB respectively. Errors do not include upstream bodies, messages or transport URLs. OpenRouter and the Responses API can report failures inside an HTTP 200 body; these become the same `http` errors with the reported or equivalent status. HTTP 408, 429 and 5xx are marked retryable.
+Each call performs at most one HTTP attempt and does not follow redirects or retry. Callers own retry policy, application-level validation, and safe handling of generated text. Request bodies are bounded to 32 MiB and response bodies to 2 MiB (16 MiB with provider tools, 64 MiB for embeddings). Errors do not include upstream bodies, messages or transport URLs. OpenRouter and the Responses API can report failures inside an HTTP 200 body; these become the same `http` errors with the reported or equivalent status. HTTP 408, 429 and 5xx are marked retryable.
 
 `Error.Code` classifies `http` errors with a fixed value: `context_length`, `invalid_history`, `invalid_schema`, `invalid_request`, `quota`, `rate_limit`, `auth`, `permission`, `not_found`, `content_policy`, `request_too_large`, `timeout`, `overloaded` or `server`. It is chosen from the status and known provider identifiers and phrases, never copied from upstream text. Some providers signal a cause only in the message wording, so a specific code is a hint and an unrecognized cause falls back to the status. `quota` errors with HTTP 429 are still marked retryable; check the code before retrying.
 
 ## Requests and responses
 
-A request has a model and exactly one of `Prompt` (one user message) or `Messages` (a conversation). `Instructions` carries system guidance through each provider's dedicated field. Optional fields are `Temperature`, `MaxOutputTokens`, `Schema`, `Tools`, `ToolChoice` and `Reasoning`.
+A request has a model and exactly one of `Prompt` (one user message) or `Messages` (a conversation). `Instructions` carries system guidance through each provider's dedicated field. Optional fields are `Temperature`, `MaxOutputTokens`, `Schema`, `Tools`, `ProviderTools`, `ToolChoice` and `Reasoning`.
 
-A response is complete, a refusal, or incomplete; refusal text is not exposed. `FinishReason` is the provider's raw value. `IncompleteReason` is `max_output_tokens`, `content_filter` or `other`, and is set only for incomplete responses. A complete response has text, tool calls, or both. `Response.Message` is the assistant turn to append to the conversation; it is empty for refusals.
+A response is complete, a refusal, or incomplete; refusal text is not exposed. `FinishReason` is the provider's raw value. `IncompleteReason` is `max_output_tokens`, `content_filter`, `paused` (see [Provider tools](#provider-tools)) or `other`, and is set only for incomplete responses. A complete response has text, tool calls, or both. `Response.Message` is the assistant turn to append to the conversation; it is empty for refusals.
 
 Message roles are `user`, `assistant` and `tool`. A tool message carries a `ToolResult` with the `CallID` of an earlier tool call and an `IsError` flag. Claude receives the flag natively; Gemini receives `{"error": ...}` instead of `{"output": ...}`; OpenAI, xAI and OpenRouter, which have no flag, receive the content as `{"error": "..."}` JSON text.
 
@@ -45,13 +45,62 @@ resp, err := provider.Stream(ctx, req, func(e ai.Event) error {
 
 Events are the next piece of answer text or one complete tool call; reasoning is never reported. They are provisional: after some text the answer can still end in a refusal, an error or an incomplete response, so replace or withdraw what you have shown if `Stream` returns something else, and run tool calls only after it returns. An error from the callback stops the stream and is returned unchanged.
 
-A stream that breaks off returns an error of kind `stream_interrupted`, which is retryable; the partial text is not returned as a response. The default client's 10-minute timeout covers the whole stream. One event is limited to 4 MiB, the raw stream to 64 MiB and the assembled response to 2 MiB.
+A stream that breaks off returns an error of kind `stream_interrupted`, which is retryable; the partial text is not returned as a response. The default client's 10-minute timeout covers the whole stream. One event is limited to 4 MiB, the raw stream to 64 MiB and the assembled response to 2 MiB; with provider tools, an event and the response may reach 16 MiB.
 
 ## Tools
 
 `Tools` declares functions with a name (`[A-Za-z0-9_-]`, up to 64 characters, unique), optional description and a JSON Schema object for parameters. `ToolChoice` is `auto`, `none`, `required` or a named tool; the zero value keeps the provider default. Responses can contain several `ToolCalls`; arguments are JSON objects. Gemini may return calls without IDs: the library assigns IDs unique across responses (prefixed `local_`) and does not send them back to Gemini. The library never runs tools or loops: the caller executes calls, appends `Response.Message` and one tool message per call, and calls `Generate` again.
 
 Tool parameters are passed through unchanged after basic checks (a JSON object with `type: "object"`, size and depth limits), because tool schemas, for example from MCP servers, often use keywords structured output rejects. `Tool.Strict` requests provider-enforced arguments and applies the structured-output normalization below. Gemini has no per-tool strict mode and returns `unsupported`. Grok enforces every tool schema; `Strict` only checks locally that the schema uses keywords it enforces.
+
+## Provider tools
+
+`ProviderTools` lets the model use tools that the provider runs itself. None are used unless you list them.
+
+```go
+resp, err := provider.Generate(ctx, ai.Request{
+	Model:         model,
+	Prompt:        "What changed in the latest Go release?",
+	ProviderTools: []ai.ProviderTool{{Type: ai.ProviderWebSearch, AllowedDomains: []string{"go.dev"}}},
+})
+for _, c := range resp.Citations {
+	fmt.Println(c.Title, c.URL)
+}
+```
+
+| Tool | OpenAI | Gemini | Claude | xAI | OpenRouter |
+|---|---|---|---|---|---|
+| `web_search` | yes | no domain filter | yes | up to 5 domains | yes |
+| `web_fetch` | no | no domain filter | yes | no | no |
+| `code_execution` | yes | yes | yes | yes | no |
+| `x_search` | no | no | no | yes | no |
+| `mcp` | yes | no | yes (beta) | yes | no |
+
+- **Data and cost.** Searches, fetched addresses, code and MCP calls can carry parts of the conversation to third parties, and the provider runs them without asking. Most cost extra: see the prices of [OpenAI](https://developers.openai.com/api/docs/pricing), [Gemini](https://aistudio.google.com/docs/pricing), [Claude](https://platform.claude.com/docs/en/about-claude/pricing), [xAI](https://docs.grok.com/developers/models) and [OpenRouter](https://openrouter.ai/docs). Treat what the tools return as untrusted input to the model.
+- **MCP.** The server needs an `https` URL, and `AllowedTools` is required: listing a tool approves every call to it. `AuthToken` goes to the provider.
+- **Domains** are host names without a scheme, path or wildcard. OpenRouter chooses the search engine, and OpenAI's own search ignores blocked domains there, so `BlockedDomains` is `unsupported` for `openai/` models; for routers that choose the model, prefer `AllowedDomains`. An empty, non-nil `AllowedDomains` is `invalid_request`, because it would allow every site.
+- **Citations** hold the source and, if known, the byte range of `Response.Text` that it supports; `Start` and `End` are both 0 otherwise. Grok puts numbered links into the text, and the range is that of the link; its longer list of sources that it opened without citing is not included. Claude reports no citations for `web_fetch`. Search providers require you to show the sources to your users.
+- **Conversations.** `ToolCalls` contains only calls for you to run. What the provider's tools did is kept in `Message.State`, which can make it large, and is sent back unchanged. Keep `ProviderTools` the same during a conversation.
+- **Pauses.** Claude can interrupt a long turn: the response is incomplete with the reason `paused`. Append `Response.Message` and send the same request again, a limited number of times; the text of all parts together is the answer. A paused turn that did not produce text can only be continued: with a user message after it, or as the last message for another provider, the request is `invalid_request`.
+- **Claude and code.** A turn that continues after a pause or a tool result keeps its sandbox. A new user message starts with a new one, so files do not carry over.
+- **Claude, mixed calls.** If Claude calls your tool while its own call is still open, send only your tool result. With a user message after the result, the turn is rebuilt from its text and your calls, and what Claude's own tools found in it is lost.
+- With provider tools, Gemini accepts only the default or `auto` tool choice, and combines them with your own `Tools` only on Gemini 3 and later. `required` and a named tool refer to `Tools` everywhere. Whether `Schema` works with provider tools depends on the model; Claude rejects schemas together with citations.
+
+These encodings follow the documentation and have not been verified against live requests.
+
+## Embeddings
+
+The OpenAI, Gemini and OpenRouter clients implement `ai.Embedder`. Claude and xAI document no such API.
+
+```go
+resp, err := embedder.Embed(ctx, ai.EmbedRequest{Model: model, Inputs: texts, Purpose: ai.EmbedDocument})
+```
+
+`Vectors` has one vector for each input, in the same order. A request takes up to 2,048 texts; providers and models may allow fewer. `Dimensions` shortens the vectors if the model supports it. `Purpose` says whether the texts are search queries or the documents to be searched: OpenAI has no such setting and returns `unsupported`, `gemini-embedding-001` takes it as a task type, `gemini-embedding-2` as the documented text prefix, and OpenRouter as `input_type`, whose meaning depends on the upstream model. Vectors of `gemini-embedding-001` shorter than 3,072 are normalized by the library, as its documentation requires. Do not mix vectors of different models, sizes or prefixes in one index.
+
+## Model catalog
+
+Package `models` lists documented limits, input types, reasoning efforts and provider tools of current models: `models.Lookup("anthropic", "claude-opus-5-6")`. It is maintained by hand and `models.Updated` is the date of the last check; nil means that the documentation does not say. The clients never consult it, so an outdated entry cannot block a request.
 
 ## Decisions
 
@@ -149,7 +198,7 @@ Usage values are pointers: nil means the count is unknown. Cached input and cach
 
 ## Testing consumers
 
-Package `aitest` is a scripted fake `ai.Provider`: `aitest.New(aitest.Reply("hi"), aitest.Calls(...), aitest.Fail(err), aitest.Func(fn))` plays steps in order. `Stream` reports a reply in one piece, `aitest.Chunks("a", "b")` in the given pieces, and `aitest.Interrupt(err, "a")` fails after some text. The fake records deep copies of requests (`Requests()`), reports unused steps (`Remaining()`), fills `Response.Message` like real providers, and returns `unexpected_call` when the script is exhausted. `aitest.NewDecider(aitest.Decide(...), aitest.DecideFail(err))` does the same for `ai.Decider`.
+Package `aitest` is a scripted fake `ai.Provider`: `aitest.New(aitest.Reply("hi"), aitest.Calls(...), aitest.Fail(err), aitest.Func(fn))` plays steps in order. `Stream` reports a reply in one piece, `aitest.Chunks("a", "b")` in the given pieces, and `aitest.Interrupt(err, "a")` fails after some text. The fake records deep copies of requests (`Requests()`), reports unused steps (`Remaining()`), fills `Response.Message` like real providers, and returns `unexpected_call` when the script is exhausted. `aitest.NewDecider(aitest.Decide(...), aitest.DecideFail(err))` does the same for `ai.Decider`, and `aitest.NewEmbedder(aitest.Embeddings(...), aitest.EmbedFail(err))` for `ai.Embedder`.
 
 See the [roadmap](docs/roadmap.md) for planned work.
 
