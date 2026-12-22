@@ -1,16 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.11.0 — 2026-12-22
 
 ### Added
 
 - `ai.ModelLister`: every client can list the models its key may use, with names, dates and token limits where the provider reports them. One call returns one page. The list of Grok models has not been checked against the live API.
 - `aitest.NewLister`, the matching fake.
 
+### Changed
+
+- `RequestID` of successful DeepSeek calls is now the request ID from the response headers. It was the ID of the response object.
+
 ### Fixed
 
 - OpenRouter aliases such as `~openai/gpt-sol-latest` are accepted as model IDs.
-- `RequestID` for DeepSeek and TypeSafe now comes from their own response headers. It was empty for TypeSafe and for DeepSeek's HTTP errors; for successful DeepSeek calls it was the ID of the response object.
+- `RequestID` is no longer empty for TypeSafe and for DeepSeek's HTTP errors. It comes from the providers' own response headers.
 
 ## v0.10.0 — 2026-12-22
 
