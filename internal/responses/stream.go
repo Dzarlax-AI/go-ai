@@ -51,7 +51,7 @@ func (a *assembler) Event(data []byte) (bool, error) {
 		}
 		return true, nil
 	case "error":
-		return false, a.streamError(data)
+		return false, streamError(a.provider, "", data)
 	}
 	return false, nil
 }
@@ -82,8 +82,8 @@ func (a *assembler) reportCalls(items []json.RawMessage) error {
 	return nil
 }
 
-// streamError converts an error event. The documentation shows its fields both at the top level and in an "error" object.
-func (a *assembler) streamError(data []byte) error {
+// streamError converts an error event, or an error body that arrives with HTTP status 200. The documentation shows its fields both at the top level and in an "error" object.
+func streamError(provider, id string, data []byte) error {
 	type fields struct {
 		Type string `json:"type"`
 		Code any    `json:"code"`
@@ -102,7 +102,7 @@ func (a *assembler) streamError(data []byte) error {
 	if n, ok := e.Status.(float64); ok && n >= 400 && n <= 599 {
 		status = int(n)
 	}
-	return transport.StatusError(a.provider, status, "", data)
+	return transport.StatusError(provider, status, id, data)
 }
 
 func (a *assembler) Body() ([]byte, bool) { return a.body, a.body != nil }

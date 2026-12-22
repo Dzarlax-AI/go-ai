@@ -160,6 +160,10 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		return out, err
 	}
 	var v struct {
+		Type  string `json:"type"`
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
 		ID         string            `json:"id"`
 		Model      string            `json:"model"`
 		StopReason string            `json:"stop_reason"`
@@ -176,6 +180,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return out, ai.NewError(name, "invalid_response", nil)
+	}
+	if v.Type == "error" {
+		return out, bodyError(v.Error.Type, out.RequestID, b)
 	}
 	if out.RequestID == "" {
 		out.RequestID = transport.SafeID(v.ID)

@@ -96,10 +96,35 @@ func interrupted(provider string) *ai.Error {
 	return e
 }
 
+// scanLines splits at LF, CRLF and CR, all of which end a line of an event stream. A line that ends with CR is
+// returned at once, because the server may send nothing more before the next event.
+func scanLines() bufio.SplitFunc {
+	afterCR := false
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		skip := 0
+		if afterCR && len(data) > 0 {
+			afterCR = false
+			if data[0] == '\n' {
+				skip = 1
+			}
+		}
+		rest := data[skip:]
+		if i := bytes.IndexAny(rest, "\r\n"); i >= 0 {
+			afterCR = rest[i] == '\r'
+			return skip + i + 1, rest[:i], nil
+		}
+		if atEOF && len(rest) > 0 {
+			return len(data), rest, nil
+		}
+		return skip, nil, nil
+	}
+}
+
 func readStream(ctx context.Context, provider string, r io.Reader, a Assembler) ([]byte, error) {
 	limited := &io.LimitedReader{R: r, N: maxStream + 1}
 	lines := bufio.NewScanner(limited)
 	lines.Buffer(make([]byte, 0, 64<<10), maxEvent)
+	lines.Split(scanLines())
 	finish := func() ([]byte, error) {
 		b, ok := a.Body()
 		if !ok {
