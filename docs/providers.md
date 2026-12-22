@@ -14,6 +14,25 @@ Defaults and quirks of each API. For the features themselves, see the [guide](gu
 
 `BaseURL` is the API collection, not a template for one model.
 
+## Model lists
+
+What [`ListModels`](guide.md#listing-models) fills in besides the ID:
+
+| Provider | Name | Aliases | Created | Retires | Context limit | Output limit | Pages |
+|---|---|---|---|---|---|---|---|
+| OpenAI | | | yes | yes | | | only if the API splits the list |
+| Gemini | yes | | | | input limit | yes | up to 1,000 models each |
+| Claude | yes | | yes | yes | input limit | yes | up to 1,000 models each |
+| Grok | | yes | yes | | yes | | no |
+| DeepSeek | yes | | | | yes | yes | no |
+| OpenRouter | yes | | yes | yes | yes | yes | only if the API splits the list |
+| TypeSafe | | | yes | | | | no |
+
+- **Grok:** its row follows the documentation; the list has not been checked against the live API.
+- **OpenRouter:** the list follows the privacy settings and guardrails of the account and contains models with text, embedding or decision output. The library uses `/models/user`, because `/models` does not check the key.
+- **Gemini** may report other limits than its documentation. On 2026-12-22 the list gave `gemini-4-carbon` 32,768 output tokens and the documentation 65,536; the [catalog](guide.md#model-catalog) follows the documentation.
+- **TypeSafe** lists aliases such as `jev-latest`, not versions.
+
 ## Claude
 
 - **Temperature** is `unsupported`: every model rejects it in API version `2026-10-21`, which the library uses.
@@ -65,7 +84,7 @@ The [schema keywords](guide.md#schemas) are those documented for strict function
 
 ## OpenRouter
 
-- **Model IDs** look like `vendor/model` or `vendor/model:variant`.
+- **Model IDs** look like `vendor/model` or `vendor/model:variant`. Aliases for the latest model start with `~`, as in `~openai/gpt-sol-latest`.
 - **Prompt cache.** With `StableInstructions`, the library marks the cache for `anthropic/` and `qwen/` models, which cache only on request.
 - **Tools and history.** Keep `Tools` on every request whose history contains tool calls.
 - **PDF.** OpenRouter converts PDFs for models that cannot read them, possibly with a paid OCR engine.
@@ -73,7 +92,7 @@ The [schema keywords](guide.md#schemas) are those documented for strict function
 
 ## TypeSafe (Jev)
 
-- It implements `ai.Decider` only.
+- It implements only `ai.Decider` and `ai.ModelLister`.
 - Images and long input are behind "danger zone" headers. The library sends them only with `typesafe.NewWithOptions(cfg, typesafe.Options{AllowImages: true, LongContext: true})`; images are otherwise `unsupported`.
 - Images must be PNG or JPEG. Jev rejects small ones: 288×288 was accepted, 256×256 was not.
 - Pin a versioned model instead of an alias, because probabilities shift between versions.

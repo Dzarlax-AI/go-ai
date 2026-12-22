@@ -25,8 +25,9 @@ const defaultTimeout = 10 * time.Minute
 
 var modelID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
-// routedModelID also accepts router-style IDs such as "vendor/model" and "vendor/model:variant".
-var routedModelID = regexp.MustCompile(`^(?:[A-Za-z0-9._-]{1,64}/)?[A-Za-z0-9._-][A-Za-z0-9._:-]{0,127}$`)
+// routedModelID also accepts router-style IDs such as "vendor/model", "vendor/model:variant" and the alias
+// "~vendor/model-latest".
+var routedModelID = regexp.MustCompile(`^(?:~?[A-Za-z0-9._-]{1,64}/)?[A-Za-z0-9._-][A-Za-z0-9._:-]{0,127}$`)
 
 // tunedModelID also accepts fine-tuned model IDs such as "ft:gpt-4.1-mini:org::id".
 var tunedModelID = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._:-]{0,255}$`)
@@ -60,7 +61,15 @@ func validate(cfg ai.Config, r ai.Request, provider string, model *regexp.Regexp
 }
 
 func validateConfig(cfg ai.Config, id, provider string, model *regexp.Regexp) error {
-	if strings.TrimSpace(cfg.APIKey) == "" || !model.MatchString(id) {
+	if !model.MatchString(id) {
+		return ai.NewError(provider, "configuration", nil)
+	}
+	return validateAccess(cfg, provider)
+}
+
+// validateAccess checks the key and the endpoint.
+func validateAccess(cfg ai.Config, provider string) error {
+	if strings.TrimSpace(cfg.APIKey) == "" {
 		return ai.NewError(provider, "configuration", nil)
 	}
 	if cfg.BaseURL != "" {
@@ -140,8 +149,7 @@ func retryAfter(v string) time.Duration {
 	return 0
 }
 
-// open sends one POST attempt and returns a 200 response, whose body the caller closes. headers are set on the request; the first
-// idHeaders response header present is the request ID.
+// open sends one POST attempt with body as JSON; see send.
 func open(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, idHeaders []string) (*http.Response, string, error) {
 	b, err := json.Marshal(body)
 	if err != nil || len(b) > MaxRequest {
@@ -152,6 +160,26 @@ func open(ctx context.Context, cfg ai.Config, provider, endpoint string, headers
 		return nil, "", ai.NewError(provider, "configuration", nil)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return send(ctx, cfg, provider, req, headers, idHeaders)
+}
+
+// get performs one GET attempt and returns the whole response body, of at most limit bytes, and the request ID; see send.
+func get(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, limit int64, idHeaders ...string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, "", ai.NewError(provider, "configuration", nil)
+	}
+	resp, id, err := send(ctx, cfg, provider, req, headers, idHeaders)
+	if err != nil {
+		return nil, id, err
+	}
+	defer resp.Body.Close()
+	return readBody(ctx, provider, id, resp.Body, limit)
+}
+
+// send makes one attempt and returns a 200 response, whose body the caller closes. headers are set on the request; the
+// first idHeaders response header present is the request ID.
+func send(ctx context.Context, cfg ai.Config, provider string, req *http.Request, headers map[string]string, idHeaders []string) (*http.Response, string, error) {
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

@@ -24,7 +24,7 @@ func (c *Client) Embed(ctx context.Context, r ai.EmbedRequest) (ai.EmbedResponse
 	if r.Purpose != "" {
 		// The values are the upstream model's own; Perplexity documents the short form.
 		kind := string(r.Purpose)
-		if !strings.HasPrefix(r.Model, "perplexity/") {
+		if vendor(r.Model) != "perplexity" {
 			kind = "search_" + kind
 		}
 		body["input_type"] = kind

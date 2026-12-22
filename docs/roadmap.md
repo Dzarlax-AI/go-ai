@@ -50,6 +50,7 @@ v0.5 to v0.10 were released together as v0.10.0 on 2026-12-22.
 | v0.8 | More input: PDF and other files, audio, video, images in tool results |
 | v0.9 | Provider-side tools with citations, a model capability catalog, embeddings |
 | v0.10 | The DeepSeek provider: [plan](ai-plans/2026-12-22-go-ai-deepseek.md) |
+| v0.11 | Listing the models a key may use (`ModelLister`); implemented, not released: [plan](ai-plans/2026-12-22-go-ai-v0.11-models.md) |
 
 Provider-side tools (web search, code execution, remote MCP) were first excluded so that behavior would not depend on the provider. They are back for full model coverage and must stay opt-in.
 

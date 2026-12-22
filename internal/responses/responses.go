@@ -47,6 +47,15 @@ type API struct {
 	SeparateReasoning bool
 	// PlainThinking says that reasoning items carry readable text, which is sent back, instead of encrypted content.
 	PlainThinking bool
+	// IDHeader is the provider's own header for the request ID, preferred to "x-request-id".
+	IDHeader string
+}
+
+func (api API) idHeaders() []string {
+	if api.IDHeader == "" {
+		return []string{"x-request-id"}
+	}
+	return []string{api.IDHeader, "x-request-id"}
 }
 
 // Generate performs one request.
@@ -155,10 +164,10 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 	var b []byte
 	var id string
 	if on == nil {
-		b, id, err = transport.Do(ctx, cfg, name, endpoint, headers, body, transport.ResponseLimit(r), "x-request-id")
+		b, id, err = transport.Do(ctx, cfg, name, endpoint, headers, body, transport.ResponseLimit(r), api.idHeaders()...)
 	} else {
 		body["stream"] = true
-		b, id, err = transport.Stream(ctx, cfg, name, endpoint, headers, body, transport.ResponseLimit(r), &assembler{provider: name, on: on}, "x-request-id")
+		b, id, err = transport.Stream(ctx, cfg, name, endpoint, headers, body, transport.ResponseLimit(r), &assembler{provider: name, on: on}, api.idHeaders()...)
 	}
 	out.RequestID = id
 	if err != nil {
