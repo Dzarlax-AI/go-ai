@@ -272,6 +272,18 @@ func copyRequest(r ai.Request) ai.Request {
 		}
 		r.Tools = tools
 	}
+	if r.ProviderTools != nil {
+		tools := make([]ai.ProviderTool, len(r.ProviderTools))
+		for i, t := range r.ProviderTools {
+			t.AllowedDomains = append([]string(nil), t.AllowedDomains...)
+			t.BlockedDomains = append([]string(nil), t.BlockedDomains...)
+			if t.MCP = copyPtr(t.MCP); t.MCP != nil {
+				t.MCP.AllowedTools = append([]string(nil), t.MCP.AllowedTools...)
+			}
+			tools[i] = t
+		}
+		r.ProviderTools = tools
+	}
 	r.Schema = copyBytes(r.Schema)
 	if r.Reasoning != nil {
 		rs := *r.Reasoning

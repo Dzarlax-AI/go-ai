@@ -17,6 +17,9 @@ var api = responses.API{
 	Include: []string{"reasoning.encrypted_content"},
 	Efforts: map[ai.Effort]bool{ai.EffortNone: true, ai.EffortLow: true, ai.EffortMedium: true, ai.EffortHigh: true,
 		ai.EffortXHigh: true},
+	Tools: transport.ProviderTools{Types: map[ai.ProviderToolType]bool{ai.ProviderWebSearch: true, ai.ProviderCodeExecution: true,
+		ai.ProviderXSearch: true, ai.ProviderMCP: true}, MaxDomains: 5},
+	BlockedKey:        "excluded_domains",
 	NoGIF:             true,
 	SeparateReasoning: true,
 }

@@ -53,7 +53,7 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if endpoint == "" {
 		endpoint = "https://generativelanguage.googleapis.com/v1beta"
 	}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/decisions", map[string]string{"x-goog-api-key": c.cfg.APIKey}, body, "x-request-id")
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/decisions", map[string]string{"x-goog-api-key": c.cfg.APIKey}, body, transport.MaxResponse, "x-request-id")
 	out.RequestID = id
 	if err != nil {
 		var e *ai.Error

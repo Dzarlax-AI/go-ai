@@ -27,6 +27,14 @@ type API struct {
 	Efforts map[ai.Effort]bool
 	// Media lists the accepted attachments.
 	Media transport.Media
+	// Tools are the tools the provider runs itself.
+	Tools transport.ProviderTools
+	// BlockedKey is the name of the filter for blocked domains.
+	BlockedKey string
+	// Approval says that remote MCP tools wait for an approval unless the request waives it.
+	Approval bool
+	// Container says that code execution needs a container setting.
+	Container bool
 	// NoGIF rejects GIF images, which the provider does not support.
 	NoGIF bool
 	// SeparateReasoning handles usage that reports reasoning tokens outside output tokens; see usage.parse.
@@ -53,6 +61,9 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 		return out, err
 	}
 	if err := api.Media.Check(name, r.Messages); err != nil {
+		return out, err
+	}
+	if err := api.Tools.Check(name, r.ProviderTools); err != nil {
 		return out, err
 	}
 	schema, err := transport.Schema(r.Schema, api.Schema)
@@ -85,8 +96,8 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 		}
 		body["text"] = map[string]any{"format": format}
 	}
-	if len(r.Tools) > 0 {
-		tools := make([]any, 0, len(r.Tools))
+	if len(r.Tools)+len(r.ProviderTools) > 0 {
+		tools := make([]any, 0, len(r.Tools)+len(r.ProviderTools))
 		for _, t := range r.Tools {
 			params, err := transport.ToolSchema(t.Parameters, api.Schema, t.Strict)
 			if err != nil {
@@ -100,6 +111,9 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 				tool["description"] = t.Description
 			}
 			tools = append(tools, tool)
+		}
+		for _, t := range r.ProviderTools {
+			tools = append(tools, api.providerTool(t))
 		}
 		body["tools"] = tools
 	}
@@ -127,10 +141,10 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 	var b []byte
 	var id string
 	if on == nil {
-		b, id, err = transport.Do(ctx, cfg, name, endpoint, headers, body, "x-request-id")
+		b, id, err = transport.Do(ctx, cfg, name, endpoint, headers, body, transport.ResponseLimit(r), "x-request-id")
 	} else {
 		body["stream"] = true
-		b, id, err = transport.Stream(ctx, cfg, name, endpoint, headers, body, &assembler{provider: name, on: on}, "x-request-id")
+		b, id, err = transport.Stream(ctx, cfg, name, endpoint, headers, body, transport.ResponseLimit(r), &assembler{provider: name, on: on}, "x-request-id")
 	}
 	out.RequestID = id
 	if err != nil {
@@ -178,6 +192,7 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 		return out, nil
 	}
 	out.Text = text
+	out.Citations = citations(v.Output)
 	if v.Status == "incomplete" {
 		out.Status = ai.Incomplete
 		out.FinishReason = v.IncompleteDetails.Reason
@@ -279,12 +294,25 @@ func parseOutput(items []json.RawMessage) (text string, calls []ai.ToolCall, ref
 			CallID    string `json:"call_id"`
 			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
-			Content   []struct {
+		}
+		var message struct {
+			Content []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"content"`
 		}
-		if json.Unmarshal(raw, &item) != nil {
+		var kind struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(raw, &kind) != nil {
+			ok = false
+			continue
+		}
+		// Other items are reasoning and the provider's own tools, whose fields have other types.
+		if kind.Type != "function_call" && kind.Type != "message" && kind.Type != "" {
+			continue
+		}
+		if json.Unmarshal(raw, &item) != nil || json.Unmarshal(raw, &message) != nil {
 			ok = false
 			continue
 		}
@@ -297,7 +325,7 @@ func parseOutput(items []json.RawMessage) (text string, calls []ai.ToolCall, ref
 			calls = append(calls, ai.ToolCall{ID: item.CallID, Name: item.Name, Arguments: args})
 			continue
 		}
-		for _, part := range item.Content {
+		for _, part := range message.Content {
 			if part.Type == "refusal" {
 				return "", nil, true, true
 			}

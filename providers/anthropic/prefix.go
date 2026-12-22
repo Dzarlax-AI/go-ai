@@ -17,17 +17,17 @@ import (
 
 // savedTurn is the replayable form of an assistant turn. Prefix is empty in State written before v0.5.
 type savedTurn struct {
-	Prefix  string
+	transport.Bound
 	Content []json.RawMessage
 }
 
 // replayed returns the saved turn of an assistant message if its content still matches the message.
 func replayed(m ai.Message) (savedTurn, bool) {
-	data, prefix, ok := transport.UnwrapBoundState(name, m.State)
+	data, bound, ok := transport.UnwrapBoundState(name, m.State)
 	if !ok {
 		return savedTurn{}, false
 	}
-	turn := savedTurn{Prefix: prefix}
+	turn := savedTurn{Bound: bound}
 	if json.Unmarshal(data, &turn.Content) != nil {
 		return savedTurn{}, false
 	}

@@ -182,18 +182,18 @@ func open(ctx context.Context, cfg ai.Config, provider, endpoint string, headers
 	return resp, id, nil
 }
 
-// Do performs one POST attempt and returns the whole response body and the request ID; see open.
-func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, idHeaders ...string) ([]byte, string, error) {
+// Do performs one POST attempt and returns the whole response body, of at most limit bytes, and the request ID; see open.
+func Do(ctx context.Context, cfg ai.Config, provider, endpoint string, headers map[string]string, body any, limit int64, idHeaders ...string) ([]byte, string, error) {
 	resp, id, err := open(ctx, cfg, provider, endpoint, headers, body, idHeaders)
 	if err != nil {
 		return nil, id, err
 	}
 	defer resp.Body.Close()
-	return readBody(ctx, provider, id, resp.Body)
+	return readBody(ctx, provider, id, resp.Body, limit)
 }
 
-func readBody(ctx context.Context, provider, id string, r io.Reader) ([]byte, string, error) {
-	b, err := io.ReadAll(io.LimitReader(r, MaxResponse+1))
+func readBody(ctx context.Context, provider, id string, r io.Reader, limit int64) ([]byte, string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		if ctx.Err() != nil {
 			e := contextError(provider, ctx.Err())
@@ -209,7 +209,7 @@ func readBody(ctx context.Context, provider, id string, r io.Reader) ([]byte, st
 		e.RequestID = id
 		return nil, id, e
 	}
-	if len(b) > MaxResponse {
+	if int64(len(b)) > limit {
 		e := ai.NewError(provider, "response_too_large", nil)
 		e.RequestID = id
 		return nil, id, e

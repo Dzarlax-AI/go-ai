@@ -123,6 +123,32 @@ func answers() []answer {
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","id":"r4","text":"e"},{"type":"reasoning.text","text":"f"}]}}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"look","arguments":"{}"}}]}}]}`,
 			`{"id":"gen-1","model":"m-1","choices":[{"delta":{},"finish_reason":"tool_calls"}]}`, `[DONE]`}},
+		{"anthropic", "provider tools", claudeSearch, []string{
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","model":"m-1","content":[],"container":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"é\"}"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://a.example","encrypted_content":"enc"}]}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Sé: "}}`,
+			`{"type":"content_block_stop","index":2}`,
+			`{"type":"content_block_start","index":3,"content_block":{"type":"text","text":"","citations":[]}}`,
+			`{"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://a.example","title":"A","encrypted_index":"i","cited_text":"src"}}}`,
+			`{"type":"content_block_delta","index":3,"delta":{"type":"text_delta","text":"yes"}}`,
+			`{"type":"content_block_stop","index":3}`,
+			`{"type":"message_delta","delta":{"stop_reason":"pause_turn","container":{"id":"cont_1"}},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`}},
+		{"gemini", "grounding", geminiSearch, []string{
+			`{"candidates":[{"content":{"parts":[{"text":"Sé: "}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://a.example","title":"A"}}]}}]}`,
+			`{"candidates":[{"content":{"parts":[{"text":"yes. No"}]},"finishReason":"STOP","groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://b.example","title":"B"}},{"web":{"uri":"https://c.example"}}],"groundingSupports":[{"segment":{"startIndex":5,"endIndex":9,"text":"yes."},"groundingChunkIndices":[0,1]}]}}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}`}},
+		{"openrouter", "citations", openRouterSearch, []string{
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"content":"Sé: yes"}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{"annotations":[{"type":"url_citation","url_citation":{"url":"https://a.example","title":"A","content":"src","start_index":4,"end_index":7}}]}}]}`,
+			`{"id":"gen-1","model":"m-1","choices":[{"delta":{},"finish_reason":"stop"}]}`, `[DONE]`}},
+		{"openai", "provider tools", openAISearch, []string{
+			`{"type":"response.output_text.delta","delta":"Sé: é yes"}`,
+			`{"type":"response.completed","response":` + compact(openAISearch) + `}`}},
 		{"gemini", "complete", `{"modelVersion":"m-1","responseId":"r","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
 		  {"text":"secret thought","thought":true},
 		  {"text":"Héllo <b>"},

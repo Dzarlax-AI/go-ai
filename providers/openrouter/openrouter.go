@@ -16,6 +16,8 @@ const name = "openrouter"
 
 var media = transport.Media{PDF: true, Audio: true, Video: true}
 
+var providerTools = transport.ProviderTools{Types: map[ai.ProviderToolType]bool{ai.ProviderWebSearch: true}}
+
 type Client struct{ cfg ai.Config }
 
 var (
@@ -98,6 +100,9 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	if err := media.Check(name, r.Messages); err != nil {
 		return out, err
 	}
+	if err := providerTools.Check(name, r.ProviderTools); err != nil {
+		return out, err
+	}
 	schema, err := transport.Schema(r.Schema, transport.OpenAISchema)
 	if err != nil {
 		return out, ai.NewError(name, "invalid_schema", nil)
@@ -131,8 +136,8 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	if schema != nil {
 		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "response", "strict": true, "schema": schema}}
 	}
-	if len(r.Tools) > 0 {
-		tools := make([]any, 0, len(r.Tools))
+	if len(r.Tools)+len(r.ProviderTools) > 0 {
+		tools := make([]any, 0, len(r.Tools)+len(r.ProviderTools))
 		for _, t := range r.Tools {
 			params, err := transport.ToolSchema(t.Parameters, transport.OpenAISchema, t.Strict)
 			if err != nil {
@@ -146,6 +151,19 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 				fn["strict"] = true
 			}
 			tools = append(tools, map[string]any{"type": "function", "function": fn})
+		}
+		for _, t := range r.ProviderTools {
+			// OpenAI's own search silently ignores blocked domains here.
+			if len(t.BlockedDomains) > 0 && strings.HasPrefix(r.Model, "openai/") {
+				return out, transport.Unsupported(name)
+			}
+			tool := map[string]any{"type": "openrouter:web_search"}
+			if len(t.AllowedDomains) > 0 {
+				tool["parameters"] = map[string]any{"allowed_domains": t.AllowedDomains}
+			} else if len(t.BlockedDomains) > 0 {
+				tool["parameters"] = map[string]any{"excluded_domains": t.BlockedDomains}
+			}
+			tools = append(tools, tool)
 		}
 		body["tools"] = tools
 	}
@@ -175,10 +193,10 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 	var b []byte
 	var id string
 	if on == nil {
-		b, id, err = transport.Do(ctx, c.cfg, name, endpoint, headers, body, "x-generation-id", "x-request-id")
+		b, id, err = transport.Do(ctx, c.cfg, name, endpoint, headers, body, transport.ResponseLimit(r), "x-generation-id", "x-request-id")
 	} else {
 		body["stream"] = true
-		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint, headers, body, &assembler{on: on}, "x-generation-id", "x-request-id")
+		b, id, err = transport.Stream(ctx, c.cfg, name, endpoint, headers, body, transport.ResponseLimit(r), &assembler{on: on}, "x-generation-id", "x-request-id")
 	}
 	out.RequestID = id
 	if err != nil {
@@ -249,6 +267,7 @@ func (c *Client) generate(ctx context.Context, r ai.Request, on transport.Emitte
 		return out, nil
 	}
 	out.FinishReason = finish
+	out.Citations = citations(choice.Message, text)
 	if finish != "stop" && finish != "tool_calls" {
 		out.Status = ai.Incomplete
 		out.Text = text
@@ -323,6 +342,45 @@ func parseMessage(raw json.RawMessage) (text string, calls []ai.ToolCall, refusa
 		calls = append(calls, ai.ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: args})
 	}
 	return text, calls, false, ok
+}
+
+// citations collects the URL citations of a message. The unit of their indexes is not documented; characters are assumed.
+func citations(message json.RawMessage, text string) []ai.Citation {
+	type fields struct {
+		URL     string `json:"url"`
+		Title   string `json:"title"`
+		Content string `json:"content"`
+		Start   int    `json:"start_index"`
+		End     int    `json:"end_index"`
+	}
+	var m struct {
+		Annotations []json.RawMessage `json:"annotations"`
+	}
+	if json.Unmarshal(message, &m) != nil {
+		return nil
+	}
+	var out []ai.Citation
+	for _, raw := range m.Annotations {
+		var a struct {
+			Type string `json:"type"`
+			fields
+			Nested *fields `json:"url_citation"`
+		}
+		if json.Unmarshal(raw, &a) != nil || a.Type != "url_citation" {
+			continue
+		}
+		f := a.fields
+		if a.Nested != nil {
+			f = *a.Nested
+		}
+		if f.URL == "" {
+			continue
+		}
+		c := ai.Citation{URL: f.URL, Title: f.Title, CitedText: f.Content}
+		c.Start, c.End = transport.ByteRange(text, f.Start, f.End)
+		out = append(out, c)
+	}
+	return out
 }
 
 func buildMessages(messages []ai.Message) []any {

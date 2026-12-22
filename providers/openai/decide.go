@@ -50,7 +50,7 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if endpoint == "" {
 		endpoint = api.BaseURL
 	}
-	b, id, err := transport.Do(ctx, c.cfg, api.Name, endpoint+"/decisions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, body, "x-request-id")
+	b, id, err := transport.Do(ctx, c.cfg, api.Name, endpoint+"/decisions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, body, transport.MaxResponse, "x-request-id")
 	out.RequestID = id
 	if err != nil {
 		return out, err

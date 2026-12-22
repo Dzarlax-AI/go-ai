@@ -59,7 +59,7 @@ func validateConversation(r ai.Request, provider string) error {
 				return tooLarge
 			}
 		case ai.RoleAssistant:
-			if (m.Text == "" && len(m.ToolCalls) == 0) || m.ToolResult != nil {
+			if (m.Text == "" && len(m.ToolCalls) == 0 && !pausedTurn(provider, m)) || m.ToolResult != nil {
 				return bad()
 			}
 			for _, c := range m.ToolCalls {
@@ -94,13 +94,16 @@ func validateConversation(r ai.Request, provider string) error {
 		}
 		names[t.Name] = true
 	}
+	if !validProviderTools(r.ProviderTools) {
+		return bad()
+	}
 	switch r.ToolChoice.Mode {
 	case "":
 		if r.ToolChoice.Name != "" {
 			return bad()
 		}
 	case ai.ToolAuto, ai.ToolNone, ai.ToolRequired:
-		if r.ToolChoice.Name != "" || len(r.Tools) == 0 {
+		if r.ToolChoice.Name != "" || len(r.Tools) == 0 && (r.ToolChoice.Mode == ai.ToolRequired || len(r.ProviderTools) == 0) {
 			return bad()
 		}
 	case ai.ToolForce:

@@ -50,12 +50,10 @@ func (b *block) build() object {
 	if len(b.citations) > 0 {
 		b.fields.set("citations", b.citations)
 	}
-	if _, ok := b.fields["input"]; ok {
-		if in := b.input.String(); in != "" && json.Valid([]byte(in)) {
-			b.fields["input"] = json.RawMessage(in)
-		} else if in != "" || !b.closed {
-			delete(b.fields, "input")
-		}
+	if in := b.input.String(); in != "" && json.Valid([]byte(in)) {
+		b.fields["input"] = json.RawMessage(in)
+	} else if in != "" || !b.closed {
+		delete(b.fields, "input")
 	}
 	return b.fields
 }

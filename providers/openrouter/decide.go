@@ -47,7 +47,7 @@ func (c *Client) Decide(ctx context.Context, r ai.DecisionRequest) (ai.DecisionR
 	if endpoint == "" {
 		endpoint = "https://openrouter.ai/api/v1"
 	}
-	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/decisions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, body, "x-generation-id", "x-request-id")
+	b, id, err := transport.Do(ctx, c.cfg, name, endpoint+"/decisions", map[string]string{"Authorization": "Bearer " + c.cfg.APIKey}, body, transport.MaxResponse, "x-generation-id", "x-request-id")
 	out.RequestID = id
 	if err != nil {
 		return out, err
