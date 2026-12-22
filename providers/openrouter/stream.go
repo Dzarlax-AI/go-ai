@@ -171,7 +171,7 @@ func (a *assembler) addCall(d callDelta) {
 }
 
 // addDetail merges the fragments of one readable reasoning entry: the text comes in pieces and the signature last.
-// Entries are told apart by type and index. Encrypted entries are kept as they come.
+// Entries are told apart by type and index or, without an index, by ID and signature. Encrypted entries are kept as they come.
 func (a *assembler) addDetail(d map[string]json.RawMessage) {
 	kind := field(d, "type")
 	if kind != "reasoning.text" && kind != "reasoning.summary" {
@@ -182,6 +182,13 @@ func (a *assembler) addDetail(d map[string]json.RawMessage) {
 	}
 	key := kind + string(d["index"])
 	entry := a.detailIndex[key]
+	if entry != nil && !present(d["index"]) {
+		id, signature := field(d, "id"), field(d, "signature")
+		oldID, oldSignature := field(entry.fields, "id"), field(entry.fields, "signature")
+		if id != "" && oldID != "" && id != oldID || oldSignature != "" && signature != oldSignature && (signature != "" || field(d, "text") != "") {
+			entry = nil
+		}
+	}
 	if entry == nil {
 		entry = &detail{fields: map[string]json.RawMessage{}}
 		a.details = append(a.details, entry)

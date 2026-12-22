@@ -154,6 +154,9 @@ func (api API) generate(ctx context.Context, cfg ai.Config, r ai.Request, on tra
 	if v.Usage != nil {
 		out.Usage = v.Usage.parse(api.SeparateReasoning)
 	}
+	if v.Status == "" && len(v.Error) > 0 && string(v.Error) != "null" {
+		return out, streamError(name, out.RequestID, b)
+	}
 	if v.Status == "failed" {
 		var failure struct {
 			Code string `json:"code"`
@@ -246,6 +249,8 @@ func failedStatus(code, kind string) int {
 	switch code {
 	case "rate_limit_exceeded":
 		return 429
+	case "invalid_api_key":
+		return 401
 	case "invalid_prompt", "context_length_exceeded", "content_policy_violation":
 		return 400
 	}
